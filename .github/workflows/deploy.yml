@@ -50,6 +50,31 @@ jobs:
           NEXT_PUBLIC_JAMENDO_CLIENT_ID: ${{ vars.JAMENDO_CLIENT_ID }}
         run: npm run build:export
 
+      - name: Install browser test dependencies
+        run: |
+          npm ci
+          npx playwright-core install --with-deps chromium
+
+      - name: Run responsive browser smoke tests
+        run: |
+          mkdir -p /tmp/wavelength-qa/Spotify-Craft
+          cp -a frontend/out/. /tmp/wavelength-qa/Spotify-Craft/
+          python3 -m http.server 3001 --directory /tmp/wavelength-qa &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" || true' EXIT
+          for i in {1..30}; do
+            if curl -fsS http://localhost:3001/Spotify-Craft/ >/dev/null; then break; fi
+            sleep 1
+          done
+          BASE_URL=http://localhost:3001/Spotify-Craft/ node scripts/test-playwright-live.js
+
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-qa
+          path: qa-artifacts/
+
       - name: Deploy to GitHub Pages (gh-pages branch)
         uses: peaceiris/actions-gh-pages@v3
         with:
