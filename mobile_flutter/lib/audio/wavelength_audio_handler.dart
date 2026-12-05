@@ -581,8 +581,10 @@ class WavelengthAudioHandler extends BaseAudioHandler
     _pausedByAudioFocus = false;
     _pausedByNoisy = false;
     if (_resolvingTrack) return;
+    final generation = _loadGeneration;
     final session = await AudioSession.instance;
-    if (!await session.setActive(true) || _manuallyPaused) return;
+    if (!await session.setActive(true) || _manuallyPaused ||
+        generation != _loadGeneration) return;
     if (!_currentSourceReady || _player.processingState == ProcessingState.idle) {
       await _loadTrackAtCursor(autoPlay: true, initialPosition: _resumePosition);
     } else {
@@ -610,6 +612,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
     _manuallyPaused = true;
     _loadGeneration++;
     _resumePosition = null;
+    _currentSourceReady = false;
     _resolvingTrack = false;
     _savePosTimer?.cancel();
     await _player.stop();
@@ -662,8 +665,11 @@ class WavelengthAudioHandler extends BaseAudioHandler
       return;
     }
     if (_autoplayRadio && currentTrack != null) {
+      final generation = _loadGeneration;
+      final trackId = currentTrack!.id;
       final radioTracks =
           await CatalogService(db: _db).buildSongRadio(currentTrack!, localPool: CuratedCatalog.allTracks);
+      if (generation != _loadGeneration || currentTrack?.id != trackId || _manuallyPaused) return;
       if (radioTracks.isNotEmpty) {
         final nextStart = _tracks.length;
         _tracks.addAll(radioTracks);
