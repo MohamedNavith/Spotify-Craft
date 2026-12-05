@@ -1,0 +1,65 @@
+name: Build and publish Wavelength v2.1.2
+on:
+  push:
+    paths:
+      - '.github/workflows/release-v2.1.2.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release-v2.1.2
+  cancel-in-progress: false
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build Android
+        working-directory: mobile_flutter
+        run: |
+          flutter pub get
+          flutter build apk --release --build-name=2.1.2 --build-number=9
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: mobile_flutter/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Package Windows player
+        working-directory: desktop
+        run: |
+          npm ci
+          npm pkg set version=2.1.2
+          npx --yes electron-builder@25.1.8 --win portable --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: desktop/dist/*.exe
+          if-no-files-found: error
+  publish:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish build assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp artifacts/android/app-release.apk wavelength-android-flutter.apk
+          cp artifacts/windows/*.exe wavelength-desktop.exe
+          gh release create v2.1.2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Wavelength v2.1.2" --notes "Offline download safeguards and optional in-app Dynamic Island. Windows player uses the deployed website. Automated builds only; native device playback and manufacturer-specific camera integration remain unverified. Android uses the existing debug-signing configuration; upgrade compatibility is not guaranteed." wavelength-android-flutter.apk wavelength-desktop.exe
