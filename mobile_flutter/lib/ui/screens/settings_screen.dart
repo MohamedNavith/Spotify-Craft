@@ -413,15 +413,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Customize under-camera Dynamic Island, Lumn rim glow, and 25s Canvas',
+            'System media controls work automatically on supported phones. Customize the optional in-app player, Lumn glow and Canvas.',
             style: TextStyle(color: Colors.white60, fontSize: 12),
           ),
           const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-            title: const Text('Camera Dynamic Island'),
+            title: const Text('In-app Dynamic Island (optional)'),
             subtitle: const Text(
-                'Floating under-camera pill popping down on song change'),
+                'Enable only if you prefer an extra player inside Wavelength. Your phone controls its own camera-area media display.'),
             value: effects.dynamicIslandVisible,
             activeTrackColor: WavelengthColors.emerald,
             onChanged: (v) => effectsNotifier.toggleDynamicIsland(v),

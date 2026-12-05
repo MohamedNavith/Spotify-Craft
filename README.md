@@ -4,7 +4,7 @@
 
 [![Live Web Player](https://img.shields.io/badge/Web_Player-Live_on_GitHub_Pages-1ed760.svg)](https://mohamednavith.github.io/Spotify-Craft/)
 [![Discord Bot](https://img.shields.io/badge/Discord_Bot-Add_to_Server-5865F2.svg)](https://discord.com/oauth2/authorize?client_id=1563521762656780299&permissions=8&scope=bot%20applications.commands)
-[![Android APK](https://img.shields.io/badge/Android_APK-v2.0.0_Direct_Download-3DDC84.svg)](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.0.0/wavelength-mobile.apk)
+[![Android APK](https://img.shields.io/badge/Android_APK-v2.1.1_Direct_Download-3DDC84.svg)](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.1/wavelength-android-flutter.apk)
 [![Windows PC](https://img.shields.io/badge/Windows_App-v2.0.0_Direct_Download-0078D6.svg)](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.0.0/wavelength-desktop.exe)
 
 ---
@@ -15,7 +15,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **🌐 Web Player** | Browser App | Instant | Full Spotify-grade web experience, live everywhere with zero setup. | [▶️ **Launch Web Player**](https://mohamednavith.github.io/Spotify-Craft/) |
 | **🤖 Discord Bot** | Bot Service | 24/7 Cloud | 320kbps master audio, DSP filters (8D, Bass, Nightcore), universal links. | [➕ **Add Bot to Discord**](https://discord.com/oauth2/authorize?client_id=1563521762656780299&permissions=8&scope=bot%20applications.commands) |
-| **📱 Android APK** | Mobile App | 4.2 MB | Dynamic Island, gesture swipe, lock-screen controls, 100% ad-free audio. | [⬇️ **Download APK**](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.0.0/wavelength-mobile.apk) |
+| **📱 Android APK** | Mobile App | 56.44 MiB | Dynamic Island, gesture swipe, lock-screen controls, 100% ad-free audio. | [⬇️ **Download APK**](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.1/wavelength-android-flutter.apk) |
 | **💻 Windows PC (Portable EXE)** | Desktop App | 80.1 MB | Single-file Windows player with media key shortcuts. | [⬇️ **Download Windows EXE**](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.0.0/wavelength-desktop.exe) |
 | **💻 Windows PC (Portable)** | Desktop App | 115.2 MB | Unzip the folder and launch Wavelength.exe. | [⬇️ **Download Portable ZIP**](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.0.0/wavelength-windows-x64.zip) |
 
@@ -43,7 +43,7 @@
 | --- | --- |
 | <img src="docs/screenshots/android-settings.png" width="270" alt="Android artist picker showing performer portraits and corner selection badges"> | <img src="docs/screenshots/android-playlist.png" width="270" alt="An editable playlist open inside the Android app"> |
 
-The mobile web captures use a 393 × 852 CSS-pixel viewport. The Android captures are from the APK built from this source. The APK attached to the v2.0.0 download above reports version 1.4.0 (code 3) to Android.
+The mobile web captures use a 393 × 852 CSS-pixel viewport. The Android captures are from the APK built from this source. The archived v2.0.0 APK reports version 1.4.0 (code 3). The current Android download is the native Flutter v2.1.1 release; Windows downloads remain at v2.0.0.
 
 ## Finding and saving playlists
 
@@ -55,7 +55,7 @@ Choose **Create Playlist** in the library to build your own. **Sync Spotify** ac
 
 Settings lets you select a preferred audio quality. The stream supplied by the provider, the output device, and the operating system determine what you hear. A quality selection alone does not verify the codec, sample rate, or bit-perfect output.
 
-### 📱 Fluid Mobile Architecture & Gesture Engine
+### 📱 Legacy Capacitor gesture implementation (v2.0.0; not the current native Android app)
 - **Back Button & Hierarchical Modal Dismissal**: Integrated `@capacitor/app` native listener. Pressing back dismisses active sheets (Now Playing, Lyrics, Quality Modal, Queue, Equalizer), navigates back through previously viewed tabs (`router.back()`), and requires a confirmed double-press on root Home to exit the app.
 - **Deck Swipe & Isolated Scrubber**: Horizontal track skipping is scoped strictly to the central album artwork deck, eliminating conflicts with timeline seeking and volume sliders.
 - **Pull-Down Sheet Collapse**: Natural downward drag gesture from the top bar smoothly minimizes full-screen player back to floating mini player.

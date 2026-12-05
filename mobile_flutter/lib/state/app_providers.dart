@@ -125,7 +125,7 @@ final favoriteArtistsProvider =
 
 class DisplayEffectsState {
   const DisplayEffectsState({
-    this.dynamicIslandVisible = true,
+    this.dynamicIslandVisible = false,
     this.lumnGlowEnabled = true,
     this.lumnGlowIntensity = 80.0,
     this.canvasModeEnabled = true,
@@ -173,7 +173,7 @@ class DisplayEffectsNotifier extends Notifier<DisplayEffectsState> {
       orElse: () => VerciStyle.constellation,
     );
     return DisplayEffectsState(
-      dynamicIslandVisible: prefs.getBool('wl_island_visible') ?? true,
+      dynamicIslandVisible: prefs.getBool('wl_island_visible') ?? false,
       lumnGlowEnabled: prefs.getBool('wl_lumn_glow') ?? true,
       lumnGlowIntensity: prefs.getDouble('wl_lumn_intensity') ?? 80.0,
       canvasModeEnabled: prefs.getBool('wl_canvas_enabled') ?? true,
