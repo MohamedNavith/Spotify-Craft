@@ -59,6 +59,9 @@ abstract final class WavelengthTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: WavelengthColors.bgDark,
       cardColor: WavelengthColors.surfaceDark,
+      visualDensity: VisualDensity.standard,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      sliderTheme: const SliderThemeData(trackHeight: 4),
       dividerColor: WavelengthColors.borderDark,
       appBarTheme: const AppBarTheme(
         backgroundColor: WavelengthColors.bgDark,
@@ -80,7 +83,7 @@ abstract final class WavelengthTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       textTheme: const TextTheme(
-        headlineMedium: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -0.6),
+        headlineMedium: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -0.6, height: 1.15),
         titleLarge: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.4),
         titleMedium: TextStyle(fontWeight: FontWeight.w600, letterSpacing: -0.2),
         bodyMedium: TextStyle(color: WavelengthColors.textSecondaryDark),
@@ -107,6 +110,9 @@ abstract final class WavelengthTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: WavelengthColors.bgLight,
       cardColor: WavelengthColors.surfaceLight,
+      visualDensity: VisualDensity.standard,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      sliderTheme: const SliderThemeData(trackHeight: 4),
       dividerColor: WavelengthColors.borderLight,
       appBarTheme: const AppBarTheme(
         backgroundColor: WavelengthColors.bgLight,
