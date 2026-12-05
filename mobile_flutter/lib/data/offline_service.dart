@@ -67,9 +67,10 @@ class OfflineService {
 
     final contentLen = streamed.contentLength ?? 0;
     var received = 0;
-    final sink = outFile.openWrite();
+    final tempFile = File('${outFile.path}.${DateTime.now().microsecondsSinceEpoch}.part');
+    final sink = tempFile.openWrite();
     try {
-      await for (final chunk in streamed.stream) {
+      await for (final chunk in streamed.stream.timeout(const Duration(seconds: 30))) {
         sink.add(chunk);
         received += chunk.length;
         if (contentLen > 0 && onProgress != null) {
@@ -77,9 +78,17 @@ class OfflineService {
         }
       }
       await sink.flush();
-    } finally {
+    } catch (_) {
       await sink.close();
+      if (await tempFile.exists()) await tempFile.delete();
+      rethrow;
     }
+    await sink.close();
+    if (received == 0 || (contentLen > 0 && received != contentLen)) {
+      await tempFile.delete();
+      throw const FileSystemException('Incomplete audio download');
+    }
+    await tempFile.rename(outFile.path);
 
     final fileSize = await outFile.length();
     final entry = OfflineTrackEntry(
@@ -102,7 +111,7 @@ class OfflineService {
     final path = await db.getOfflineFilePath(trackId);
     if (path != null) {
       final f = File(path);
-      if (await f.exists()) {
+      if (p.isWithin((await _offlineDir()).path, f.absolute.path) && await f.exists()) {
         await f.delete();
       }
     }
