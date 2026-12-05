@@ -95,6 +95,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
   bool _pausedByAudioFocus = false;
   bool _pausedByNoisy = false;
   int _loadGeneration = 0;
+  bool _currentSourceReady = false;
   int _consecutiveFailures = 0;
   bool _resolvingTrack = false;
   String? _statusMessage;
@@ -395,6 +396,8 @@ class WavelengthAudioHandler extends BaseAudioHandler
     final t = currentTrack;
     if (t == null) return;
     final gen = ++_loadGeneration;
+    _currentSourceReady = false;
+    _savePosTimer?.cancel();
     _resolvingTrack = true;
     _statusMessage = 'Resolving ${_quality.shortBadge} stream...';
     _emitChange();
@@ -428,6 +431,8 @@ class WavelengthAudioHandler extends BaseAudioHandler
 
       await _player.setSpeed(_speed);
       await _player.setVolume(_volume);
+      if (gen != _loadGeneration) return;
+      _currentSourceReady = true;
       _consecutiveFailures = 0;
       _resolvingTrack = false;
       _emitChange();
@@ -448,14 +453,17 @@ class WavelengthAudioHandler extends BaseAudioHandler
       } else {
         _syncPlaybackState();
       }
-      _startPositionPersistenceTimer();
+      await _prefs.setInt(_prefIndex, currentOriginalIndex);
+      if (gen != _loadGeneration) return;
+      await _prefs.setInt(_prefPosMs, _player.position.inMilliseconds);
+      if (gen == _loadGeneration) _startPositionPersistenceTimer();
     } catch (e) {
       if (gen != _loadGeneration) return;
       _resolvingTrack = false;
       _consecutiveFailures++;
       _statusMessage = 'Stream failed for "${t.title}"';
       _emitChange();
-      if (_consecutiveFailures < math.min(_tracks.length, 4) && _tracks.length > 1) {
+      if (!_manuallyPaused && _consecutiveFailures < math.min(_tracks.length, 4) && _tracks.length > 1) {
         _toastController.add('Skipped unplayable track "${t.title}"');
         await skipToNext();
       } else {
@@ -476,10 +484,10 @@ class WavelengthAudioHandler extends BaseAudioHandler
   }
 
   Future<void> _saveQueuePrefs() async {
-    final trimmed = _tracks.take(60).toList();
+
     await _prefs.setString(
       _prefQueue,
-      jsonEncode(trimmed.map((t) => t.toJson()).toList()),
+      jsonEncode(_tracks.map((t) => t.toJson()).toList()),
     );
     await _prefs.setInt(_prefIndex, currentOriginalIndex);
   }
@@ -576,7 +584,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
     if (_resolvingTrack) return;
     final session = await AudioSession.instance;
     if (!await session.setActive(true) || _manuallyPaused) return;
-    if (_player.processingState == ProcessingState.idle) {
+    if (!_currentSourceReady || _player.processingState == ProcessingState.idle) {
       await _loadTrackAtCursor(autoPlay: true);
     } else {
       unawaited(_player.play());
@@ -621,7 +629,11 @@ class WavelengthAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> seek(Duration position) async {
+    if (!_currentSourceReady) return;
     await _player.seek(position);
+    if (_currentSourceReady) {
+      await _prefs.setInt(_prefPosMs, _player.position.inMilliseconds);
+    }
     _syncPlaybackState();
   }
 
