@@ -51,3 +51,61 @@ jobs:
           name: v3-windows-validation
           path: desktop/dist/*.exe
           if-no-files-found: error
+  website:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install Backend & Run Tests
+        working-directory: ./backend
+        run: |
+          npm ci
+          npx prisma generate
+          npm test
+
+      - name: Install Frontend Dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Build & Export Frontend for GitHub Pages
+        working-directory: ./frontend
+        env:
+          NEXT_EXPORT: 'true'
+          NEXT_PUBLIC_BASE_PATH: '/Spotify-Craft'
+          NEXT_PUBLIC_JAMENDO_CLIENT_ID: ${{ vars.JAMENDO_CLIENT_ID }}
+        run: npm run build:export
+
+      - name: Install browser test dependencies
+        run: |
+          npm ci
+          npx playwright-core install --with-deps chromium
+
+      - name: Run responsive browser smoke tests
+        run: |
+          mkdir -p /tmp/wavelength-qa/Spotify-Craft
+          cp -a frontend/out/. /tmp/wavelength-qa/Spotify-Craft/
+          python3 -m http.server 3001 --directory /tmp/wavelength-qa &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" || true' EXIT
+          for i in {1..30}; do
+            if curl -fsS http://localhost:3001/Spotify-Craft/ >/dev/null; then break; fi
+            sleep 1
+          done
+          BASE_URL=http://localhost:3001/Spotify-Craft/ node scripts/test-playwright-live.js
+
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-browser-qa
+          path: qa-artifacts/
