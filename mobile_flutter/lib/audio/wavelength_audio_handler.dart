@@ -96,6 +96,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
   bool _pausedByNoisy = false;
   int _loadGeneration = 0;
   bool _currentSourceReady = false;
+  Duration? _resumePosition;
   int _consecutiveFailures = 0;
   bool _resolvingTrack = false;
   String? _statusMessage;
@@ -151,7 +152,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
   int get bassStrength => _bassStrength;
   DateTime? get sleepTimerEndsAt => _sleepTimerEndsAt;
   bool get sleepEndOfTrack => _sleepEndOfTrack;
-  Duration get position => _player.position;
+  Duration get position => _resumePosition ?? _player.position;
   Duration get duration => _player.duration ?? Duration(milliseconds: currentTrack?.durationMs ?? 0);
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
@@ -321,14 +322,9 @@ class WavelengthAudioHandler extends BaseAudioHandler
           (_prefs.getInt(_prefIndex) ?? 0).clamp(0, _tracks.length - 1);
       final savedPosMs = _prefs.getInt(_prefPosMs) ?? 0;
       _rebuildPlayOrder(anchorOriginalIndex: savedIndex);
-      await _publishQueueAndCurrentMedia();
-      // Do not auto-play unexpectedly on launch; load silently and ready to resume!
-      if (currentTrack != null) {
-        await _loadTrackAtCursor(
-          autoPlay: false,
-          initialPosition: Duration(milliseconds: savedPosMs),
-        );
-      }
+      _resumePosition = Duration(milliseconds: math.max(0, savedPosMs));
+      unawaited(_publishQueueAndCurrentMedia());
+      _syncPlaybackState();
     } catch (_) {}
   }
 
@@ -396,9 +392,11 @@ class WavelengthAudioHandler extends BaseAudioHandler
     final t = currentTrack;
     if (t == null) return;
     final gen = ++_loadGeneration;
+    _resumePosition = initialPosition;
     _currentSourceReady = false;
     _savePosTimer?.cancel();
     _resolvingTrack = true;
+    _syncPlaybackState();
     _statusMessage = 'Resolving ${_quality.shortBadge} stream...';
     _emitChange();
 
@@ -433,6 +431,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
       await _player.setVolume(_volume);
       if (gen != _loadGeneration) return;
       _currentSourceReady = true;
+      _resumePosition = null;
       _consecutiveFailures = 0;
       _resolvingTrack = false;
       _emitChange();
@@ -585,7 +584,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
     final session = await AudioSession.instance;
     if (!await session.setActive(true) || _manuallyPaused) return;
     if (!_currentSourceReady || _player.processingState == ProcessingState.idle) {
-      await _loadTrackAtCursor(autoPlay: true);
+      await _loadTrackAtCursor(autoPlay: true, initialPosition: _resumePosition);
     } else {
       unawaited(_player.play());
     }
@@ -598,7 +597,9 @@ class WavelengthAudioHandler extends BaseAudioHandler
     _manuallyPaused = true;
     _pausedByAudioFocus = false;
     await _player.pause();
-    await _prefs.setInt(_prefPosMs, _player.position.inMilliseconds);
+    if (_currentSourceReady) {
+      await _prefs.setInt(_prefPosMs, _player.position.inMilliseconds);
+    }
     unawaited(_syncWidgetNow());
     _syncPlaybackState();
     _emitChange();
@@ -608,6 +609,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
   Future<void> stop() async {
     _manuallyPaused = true;
     _loadGeneration++;
+    _resumePosition = null;
     _resolvingTrack = false;
     _savePosTimer?.cancel();
     await _player.stop();
@@ -911,7 +913,6 @@ class WavelengthAudioHandler extends BaseAudioHandler
 
   void reorderQueueItem(int oldIndex, int newIndex) {
     if (oldIndex < 0 || oldIndex >= _playOrder.length) return;
-    if (newIndex > oldIndex) newIndex--;
     if (newIndex < 0 || newIndex >= _playOrder.length) return;
     final currentOriginal = _playOrder[_orderCursor];
     final moved = _playOrder.removeAt(oldIndex);
@@ -1077,14 +1078,14 @@ class WavelengthAudioHandler extends BaseAudioHandler
           MediaAction.setSpeed,
         },
         androidCompactActionIndices: const [0, 1, 2],
-        processingState: curr != null && proc == AudioProcessingState.idle
-            ? AudioProcessingState.ready
+        processingState: _resolvingTrack
+            ? AudioProcessingState.loading
             : proc,
         playing: playing,
-        updatePosition: _player.position,
+        updatePosition: position,
         bufferedPosition: _player.bufferedPosition,
         speed: _player.speed,
-        queueIndex: _orderCursor,
+        queueIndex: curr == null ? null : _orderCursor,
         shuffleMode:
             _shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
         repeatMode: switch (_repeatMode) {

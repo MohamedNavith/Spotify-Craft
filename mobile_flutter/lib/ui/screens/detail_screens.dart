@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/fuzzy_search.dart';
 import '../../core/models.dart';
@@ -313,7 +313,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
           else if (isEditable)
             SliverReorderableList(
               itemCount: tracks.length,
-              onReorder: (oldIndex, newIndex) async {
+              onReorderItem: (oldIndex, newIndex) async {
                 await ref
                     .read(databaseProvider)
                     .reorderPlaylistTrack(_playlist.id, oldIndex, newIndex);

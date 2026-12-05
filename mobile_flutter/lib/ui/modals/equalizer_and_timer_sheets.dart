@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../audio/wavelength_audio_handler.dart';
 import '../../core/models.dart';
@@ -723,7 +723,7 @@ class _QueueSheet extends ConsumerWidget {
                   : ReorderableListView.builder(
                       scrollController: scrollCtrl,
                       itemCount: queue.length,
-                      onReorder: handler.reorderQueueItem,
+                      onReorderItem: handler.reorderQueueItem,
                       itemBuilder: (ctx, idx) {
                         final track = queue[idx];
                         final isCurr = idx == cursor;

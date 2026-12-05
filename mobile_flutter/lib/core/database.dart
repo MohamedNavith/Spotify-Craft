@@ -326,7 +326,6 @@ class WavelengthDatabase {
   ) async {
     final tracks = await getPlaylistTracks(playlistId);
     if (oldIndex < 0 || oldIndex >= tracks.length) return;
-    if (newIndex > oldIndex) newIndex--;
     if (newIndex < 0 || newIndex >= tracks.length) return;
     final moved = tracks.removeAt(oldIndex);
     tracks.insert(newIndex, moved);

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 abstract final class WavelengthColors {
   static const Color abyss = Color(0xFF06070A);

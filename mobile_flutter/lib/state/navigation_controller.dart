@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Strict LIFO navigation state across nested tab navigators (Home, Search,
 /// Library, Settings), Dynamic Island, Verci Studio overlay, modals, and

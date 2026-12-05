@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/fuzzy_search.dart';
 import '../../core/models.dart';
@@ -754,6 +754,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   bool _loading = false;
   List<WavelengthTrack> _tracks = const [];
   String? _didYouMean;
+  int _searchRevision = 0;
 
   @override
   void dispose() {
@@ -763,7 +764,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   void _onQueryChanged(String value, {bool saveHistory = false}) {
-    setState(() => _query = value);
+    final revision = ++_searchRevision;
+    setState(() {
+      _query = value;
+      _didYouMean = null;
+    });
     _debounce?.cancel();
     final trimmed = value.trim();
     if (trimmed.isEmpty) {
@@ -772,6 +777,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         _didYouMean = null;
         _loading = false;
       });
+      return;
+    }
+
+    if (_filter == SearchFilter.playlists || _filter == SearchFilter.artists) {
+      setState(() {
+        _tracks = const [];
+        _loading = false;
+      });
+      if (saveHistory) _saveSearchHistory(trimmed);
       return;
     }
 
@@ -786,23 +800,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     });
 
     _debounce = Timer(const Duration(milliseconds: 250), () async {
-      await _executeRemoteSearch(trimmed, saveHistory: saveHistory);
+      await _executeRemoteSearch(trimmed, revision, saveHistory: saveHistory);
     });
   }
 
-  Future<void> _executeRemoteSearch(String q, {bool saveHistory = false}) async {
+  Future<void> _saveSearchHistory(String q) async {
+    await ref.read(databaseProvider).saveSearchQuery(q);
+    if (mounted) ref.read(libraryTickProvider.notifier).bump();
+  }
+
+  Future<void> _executeRemoteSearch(String q, int revision, {bool saveHistory = false}) async {
     final catalog = ref.read(catalogServiceProvider);
-    final db = ref.read(databaseProvider);
-    if (saveHistory) {
-      await db.saveSearchQuery(q);
-      ref.read(libraryTickProvider.notifier).bump();
-    }
+    if (saveHistory) await _saveSearchHistory(q);
+    if (!mounted || revision != _searchRevision) return;
 
     final remote = _filter == SearchFilter.lyrics
         ? await catalog.searchByLyricsSnippet(q)
         : await catalog.searchTracksRemote(q, limit: 25);
 
-    if (!mounted || _ctrl.text.trim() != q) return;
+    if (!mounted || revision != _searchRevision) return;
 
     final local = FuzzySearchEngine.searchTracks(
       q,
@@ -923,7 +939,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     onSelected: (_) {
                       setState(() => _filter = f);
                       if (_ctrl.text.trim().isNotEmpty) {
-                        _executeRemoteSearch(_ctrl.text.trim());
+                        _onQueryChanged(_ctrl.text);
                       }
                     },
                   ),
@@ -1235,10 +1251,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   onMorePressed: () => showTrackOptionsSheet(context, ref, t),
                 );
               }),
-            ] else if (!_loading &&
-                _tracks.isEmpty &&
-                matchingArtists.isEmpty &&
-                matchingPlaylists.isEmpty) ...[
+            ],
+            if (!_loading && (switch (_filter) {
+              SearchFilter.artists => matchingArtists.isEmpty,
+              SearchFilter.playlists => matchingPlaylists.isEmpty,
+              SearchFilter.all => _tracks.isEmpty && matchingArtists.isEmpty && matchingPlaylists.isEmpty,
+              _ => _tracks.isEmpty,
+            })) ...[
               const Padding(
                 padding: EdgeInsets.all(32),
                 child: Center(

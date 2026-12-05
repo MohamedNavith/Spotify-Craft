@@ -1,7 +1,7 @@
 name: wavelength_app
 description: "Wavelength - Hi-Res & Lossless Music Streaming"
 publish_to: 'none'
-version: 2.1.1+8
+version: 3.0.0+10
 
 environment:
   sdk: ^3.14.0
@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.11.1
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^3.5.0
   just_audio: ^0.10.6

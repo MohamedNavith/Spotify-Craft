@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -291,32 +291,12 @@ class _WavelengthTopBar extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          GestureDetector(
-            onTap: onToggleIsland,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: isDynamicIslandOn
-                    ? WavelengthColors.emerald.withValues(alpha: 0.16)
-                    : Colors.white10,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: isDynamicIslandOn
-                      ? WavelengthColors.emerald.withValues(alpha: 0.5)
-                      : Colors.white12,
-                ),
-              ),
-              child: Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: isDynamicIslandOn
-                      ? WavelengthColors.emerald
-                      : Colors.white38,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
+          IconButton(
+            tooltip: isDynamicIslandOn ? 'Hide in-app player' : 'Show in-app player',
+            onPressed: onToggleIsland,
+            isSelected: isDynamicIslandOn,
+            icon: const Icon(Icons.picture_in_picture_alt_outlined),
+            selectedIcon: const Icon(Icons.picture_in_picture_alt, color: WavelengthColors.emerald),
           ),
           const SizedBox(width: 4),
           IconButton(

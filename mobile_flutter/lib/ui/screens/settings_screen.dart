@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -499,14 +499,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       SizedBox(height: 4),
                       Text(
-                        'v2.1.1',
+                        'v3.0.0',
                         style: TextStyle(
                             fontSize: 20,
                             fontFamily: 'monospace',
                             fontWeight: FontWeight.w900),
                       ),
                       Text(
-                        'Hi-Res Audio • Verci & Lumn • Dynamic Island',
+                        'Hi-Res Audio • Verci & Lumn',
                         style: TextStyle(color: Colors.white60, fontSize: 11.5),
                       ),
                     ],
