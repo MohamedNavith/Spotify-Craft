@@ -399,9 +399,12 @@ class WavelengthAudioHandler extends BaseAudioHandler
     _statusMessage = 'Resolving ${_quality.shortBadge} stream...';
     _emitChange();
 
-    await _publishQueueAndCurrentMedia();
+    _manuallyPaused = !autoPlay;
+    unawaited(_publishQueueAndCurrentMedia());
 
     try {
+      await _player.pause();
+      if (gen != _loadGeneration) return;
       final resolved = await _resolver.resolve(
         t,
         _quality,
@@ -429,9 +432,13 @@ class WavelengthAudioHandler extends BaseAudioHandler
       _resolvingTrack = false;
       _emitChange();
 
-      if (autoPlay) {
+      if (!_manuallyPaused) {
         final session = await AudioSession.instance;
-        await session.setActive(true);
+        final active = await session.setActive(true);
+        if (gen != _loadGeneration || _manuallyPaused || !active) {
+          _syncPlaybackState();
+          return;
+        }
         _manuallyPaused = false;
         _pausedByAudioFocus = false;
         _pausedByNoisy = false;
@@ -566,12 +573,13 @@ class WavelengthAudioHandler extends BaseAudioHandler
     _manuallyPaused = false;
     _pausedByAudioFocus = false;
     _pausedByNoisy = false;
+    if (_resolvingTrack) return;
     final session = await AudioSession.instance;
-    await session.setActive(true);
+    if (!await session.setActive(true) || _manuallyPaused) return;
     if (_player.processingState == ProcessingState.idle) {
       await _loadTrackAtCursor(autoPlay: true);
     } else {
-      await _player.play();
+      unawaited(_player.play());
     }
     unawaited(_syncWidgetNow());
     _emitChange();
@@ -592,6 +600,8 @@ class WavelengthAudioHandler extends BaseAudioHandler
   Future<void> stop() async {
     _manuallyPaused = true;
     _loadGeneration++;
+    _resolvingTrack = false;
+    _savePosTimer?.cancel();
     await _player.stop();
     await _prefs.setInt(_prefPosMs, 0);
     await NativeBridge.updateWidgetState(
