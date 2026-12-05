@@ -4,8 +4,8 @@
 
 [![Live Web Player](https://img.shields.io/badge/Web_Player-Live_on_GitHub_Pages-1ed760.svg)](https://mohamednavith.github.io/Spotify-Craft/)
 [![Discord Bot](https://img.shields.io/badge/Discord_Bot-Add_to_Server-5865F2.svg)](https://discord.com/oauth2/authorize?client_id=1563521762656780299&permissions=8&scope=bot%20applications.commands)
-[![Android APK](https://img.shields.io/badge/Android_APK-v2.1.1_Direct_Download-3DDC84.svg)](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.1/wavelength-android-flutter.apk)
-[![Windows PC](https://img.shields.io/badge/Windows_App-v2.0.0_Direct_Download-0078D6.svg)](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.0.0/wavelength-desktop.exe)
+[![Android APK](https://img.shields.io/badge/Android_APK-v2.1.2_Direct_Download-3DDC84.svg)](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.2/wavelength-android-flutter.apk)
+[![Windows PC](https://img.shields.io/badge/Windows_App-v2.1.2_Direct_Download-0078D6.svg)](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.2/wavelength-desktop.exe)
 
 ---
 
@@ -15,9 +15,8 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **🌐 Web Player** | Browser App | Instant | Full Spotify-grade web experience, live everywhere with zero setup. | [▶️ **Launch Web Player**](https://mohamednavith.github.io/Spotify-Craft/) |
 | **🤖 Discord Bot** | Bot Service | 24/7 Cloud | 320kbps master audio, DSP filters (8D, Bass, Nightcore), universal links. | [➕ **Add Bot to Discord**](https://discord.com/oauth2/authorize?client_id=1563521762656780299&permissions=8&scope=bot%20applications.commands) |
-| **📱 Android APK** | Mobile App | 56.44 MiB | Dynamic Island, gesture swipe, lock-screen controls, 100% ad-free audio. | [⬇️ **Download APK**](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.1/wavelength-android-flutter.apk) |
-| **💻 Windows PC (Portable EXE)** | Desktop App | 80.1 MB | Single-file Windows player with media key shortcuts. | [⬇️ **Download Windows EXE**](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.0.0/wavelength-desktop.exe) |
-| **💻 Windows PC (Portable)** | Desktop App | 115.2 MB | Unzip the folder and launch Wavelength.exe. | [⬇️ **Download Portable ZIP**](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.0.0/wavelength-windows-x64.zip) |
+| **📱 Android APK** | Mobile App | 56.55 MiB | Offline download safeguards, optional in-app island, gestures and native media controls. | [⬇️ **Download APK**](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.2/wavelength-android-flutter.apk) |
+| **💻 Windows PC (Portable EXE)** | Desktop App | 70.78 MiB | Single-file Windows player with media key shortcuts. | [⬇️ **Download Windows EXE**](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.2/wavelength-desktop.exe) |
 
 ---
 
@@ -43,7 +42,7 @@
 | --- | --- |
 | <img src="docs/screenshots/android-settings.png" width="270" alt="Android artist picker showing performer portraits and corner selection badges"> | <img src="docs/screenshots/android-playlist.png" width="270" alt="An editable playlist open inside the Android app"> |
 
-The mobile web captures use a 393 × 852 CSS-pixel viewport. The Android captures are from the APK built from this source. The archived v2.0.0 APK reports version 1.4.0 (code 3). The current Android download is the native Flutter v2.1.1 release; Windows downloads remain at v2.0.0.
+The mobile web captures use a 393 × 852 CSS-pixel viewport. The Android captures are from the APK built from this source. The archived v2.0.0 APK reports version 1.4.0 (code 3). The current Android and Windows downloads are v2.1.2. Both passed automated packaging; native runtime and manufacturer-specific media controls remain unverified. Android uses the existing debug-signing configuration, so upgrade compatibility is not guaranteed. Older binaries remain available in release history.
 
 ## Finding and saving playlists
 
