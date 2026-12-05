@@ -394,6 +394,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
     final gen = ++_loadGeneration;
     _resumePosition = initialPosition;
     _currentSourceReady = false;
+    _currentStreamDetails = null;
     _savePosTimer?.cancel();
     _resolvingTrack = true;
     _syncPlaybackState();
@@ -413,7 +414,6 @@ class WavelengthAudioHandler extends BaseAudioHandler
       );
       if (gen != _loadGeneration) return; // Stale request canceled cleanly
 
-      _currentStreamDetails = resolved.details;
       _statusMessage = resolved.isPreview
           ? 'Playing 30s official preview (full stream unavailable)'
           : null;
@@ -431,6 +431,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
       await _player.setVolume(_volume);
       if (gen != _loadGeneration) return;
       _currentSourceReady = true;
+      _currentStreamDetails = resolved.details;
       _resumePosition = null;
       _consecutiveFailures = 0;
       _resolvingTrack = false;
@@ -447,7 +448,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
         _pausedByAudioFocus = false;
         _pausedByNoisy = false;
         unawaited(_db.recordHistory(t));
-        unawaited(_player.play());
+        unawaited(_playSafely(gen));
         unawaited(_syncWidgetNow());
       } else {
         _syncPlaybackState();
@@ -472,10 +473,26 @@ class WavelengthAudioHandler extends BaseAudioHandler
     }
   }
 
+  Future<void> _playSafely(int generation) async {
+    try {
+      await _player.play();
+    } catch (_) {
+      if (generation != _loadGeneration || _manuallyPaused) return;
+      _currentSourceReady = false;
+      _currentStreamDetails = null;
+      _statusMessage = 'Playback failed. Tap play to retry.';
+      _savePosTimer?.cancel();
+      _toastController.add(_statusMessage!);
+      _syncPlaybackState();
+      _emitChange();
+    }
+  }
+
   void _startPositionPersistenceTimer() {
     _savePosTimer?.cancel();
+    final generation = _loadGeneration;
     _savePosTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (_tracks.isNotEmpty) {
+      if (generation == _loadGeneration && _currentSourceReady && _tracks.isNotEmpty) {
         _prefs.setInt(_prefPosMs, _player.position.inMilliseconds);
         _prefs.setInt(_prefIndex, currentOriginalIndex);
       }
@@ -591,7 +608,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
     if (!_currentSourceReady || _player.processingState == ProcessingState.idle) {
       await _loadTrackAtCursor(autoPlay: true, initialPosition: _resumePosition);
     } else {
-      unawaited(_player.play());
+      unawaited(_playSafely(generation));
     }
     unawaited(_syncWidgetNow());
     _emitChange();
@@ -616,6 +633,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
     _loadGeneration++;
     _resumePosition = null;
     _currentSourceReady = false;
+    _currentStreamDetails = null;
     _resolvingTrack = false;
     _savePosTimer?.cancel();
     await _player.stop();
