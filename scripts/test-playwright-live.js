@@ -13,6 +13,8 @@ async function run() {
     for (const width of [320, 393, 768, 1440, 1920]) {
       const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 768 });
       const page = await context.newPage();
+      const postponeUpdate = page.getByRole('button', { name: 'Remind Me Later', exact: true });
+      await page.addLocatorHandler(postponeUpdate, () => postponeUpdate.click());
       page.on('pageerror', error => failures.push(width + ': ' + error.message));
       try {
         for (const route of ['', 'search/', 'library/', 'settings/']) {

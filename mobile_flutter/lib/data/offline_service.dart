@@ -109,23 +109,27 @@ class OfflineService {
 
   Future<void> deleteOfflineTrack(String trackId) async {
     final path = await db.getOfflineFilePath(trackId);
-    if (path != null) {
-      final f = File(path);
-      if (p.isWithin((await _offlineDir()).path, f.absolute.path) && await f.exists()) {
-        await f.delete();
-      }
-    }
+    if (path != null) await deleteManagedDownload(await _offlineDir(), File(path));
     await db.removeOfflineTrack(trackId);
   }
 
   Future<void> clearAllOfflineDownloads() async {
     final list = await db.getOfflineTracks();
+    final directory = await _offlineDir();
     for (final e in list) {
-      final f = File(e.localPath);
-      if (await f.exists()) {
-        await f.delete();
-      }
+      await deleteManagedDownload(directory, File(e.localPath));
       await db.removeOfflineTrack(e.track.id);
     }
+  }
+}
+
+/// Imported tracks can reference originals outside the offline cache.
+Future<void> deleteManagedDownload(Directory directory, File file) async {
+  if (!await file.exists()) return;
+  final root = await directory.resolveSymbolicLinks();
+  final target = await file.resolveSymbolicLinks();
+  if (p.isWithin(root, target) &&
+      p.isWithin(p.normalize(directory.absolute.path), p.normalize(file.absolute.path))) {
+    await file.delete();
   }
 }
