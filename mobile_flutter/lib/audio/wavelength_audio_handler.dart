@@ -583,8 +583,11 @@ class WavelengthAudioHandler extends BaseAudioHandler
     if (_resolvingTrack) return;
     final generation = _loadGeneration;
     final session = await AudioSession.instance;
-    if (!await session.setActive(true) || _manuallyPaused ||
-        generation != _loadGeneration) return;
+    if (!await session.setActive(true) ||
+        _manuallyPaused ||
+        generation != _loadGeneration) {
+      return;
+    }
     if (!_currentSourceReady || _player.processingState == ProcessingState.idle) {
       await _loadTrackAtCursor(autoPlay: true, initialPosition: _resumePosition);
     } else {
