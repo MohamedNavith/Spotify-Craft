@@ -618,7 +618,9 @@ class WavelengthAudioHandler extends BaseAudioHandler
   Future<void> pause() async {
     _manuallyPaused = true;
     _pausedByAudioFocus = false;
+    final generation = _loadGeneration;
     await _player.pause();
+    if (generation != _loadGeneration || !_manuallyPaused) return;
     if (_currentSourceReady) {
       await _prefs.setInt(_prefPosMs, _player.position.inMilliseconds);
     }
@@ -630,20 +632,23 @@ class WavelengthAudioHandler extends BaseAudioHandler
   @override
   Future<void> stop() async {
     _manuallyPaused = true;
-    _loadGeneration++;
+    final generation = ++_loadGeneration;
     _resumePosition = null;
     _currentSourceReady = false;
     _currentStreamDetails = null;
     _resolvingTrack = false;
     _savePosTimer?.cancel();
     await _player.stop();
+    if (generation != _loadGeneration || !_manuallyPaused) return;
     await _prefs.setInt(_prefPosMs, 0);
+    if (generation != _loadGeneration || !_manuallyPaused) return;
     await NativeBridge.updateWidgetState(
       title: currentTrack?.title ?? 'Wavelength',
       artist: 'Paused',
       isPlaying: false,
       artPath: _artFileCache[currentTrack?.artworkUrl ?? ''] ?? _fallbackArtPath,
     );
+    if (generation != _loadGeneration || !_manuallyPaused) return;
     await super.stop();
     _emitChange();
   }
@@ -656,7 +661,9 @@ class WavelengthAudioHandler extends BaseAudioHandler
   @override
   Future<void> seek(Duration position) async {
     if (!_currentSourceReady) return;
+    final generation = _loadGeneration;
     await _player.seek(position);
+    if (generation != _loadGeneration) return;
     if (_currentSourceReady) {
       await _prefs.setInt(_prefPosMs, _player.position.inMilliseconds);
     }
