@@ -27,6 +27,7 @@ interface PlayerState {
   seekTarget: number | null;
   isShuffled: boolean;
   repeatMode: RepeatMode;
+  playbackNonce: number;
   playbackMode: PlaybackMode;
   isNowPlayingVideoOpen: boolean;
   isSpotifyImportOpen: boolean;
@@ -72,6 +73,8 @@ interface PlayerState {
   toggleMute: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
+  setRepeatMode: (mode: RepeatMode) => void;
+  hydrateRepeatMode: () => void;
   togglePlaybackMode: () => void;
   toggleNowPlayingVideo: () => void;
   setIsSpotifyImportOpen: (open: boolean) => void;
@@ -136,6 +139,24 @@ export function normalizeAppRoute(rawPath: string | null | undefined, rawSearch?
   return `${pathPart}${queryPart}`;
 }
 
+const preCacheNextTrack = (
+  queue: UnifiedTrack[],
+  index: number,
+  repeatMode: RepeatMode,
+  streamingQuality: StreamingQuality,
+) => {
+  const currIdx = index >= 0 ? index : 0;
+  const nextIdx =
+    currIdx + 1 < queue.length
+      ? currIdx + 1
+      : repeatMode === 'all' && queue.length > 0
+      ? 0
+      : -1;
+  if (nextIdx >= 0 && queue[nextIdx] && !playsFromSource(queue[nextIdx])) {
+    resolveMasterAudioStream(queue[nextIdx].title, queue[nextIdx].artistName, streamingQuality);
+  }
+};
+
 const getInitialTabHistory = (): string[] => {
   if (typeof window === 'undefined') return [];
   try {
@@ -162,6 +183,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   seekTarget: null,
   isShuffled: false,
   repeatMode: 'off',
+  playbackNonce: 0,
   playbackMode: 'full', // Default to full version of song
   isNowPlayingVideoOpen: false,
   isSpotifyImportOpen: false,
@@ -220,6 +242,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     } catch {}
 
     const instantVideoId = resolveVideoId(track.title, track.artistName);
+    const nextNonce = state.playbackNonce + 1;
     if (playsFromSource(track)) {
       set({
         currentTrack: track,
@@ -231,6 +254,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         progress: 0,
         duration: track.duration || 180,
         dynamicVideoId: instantVideoId,
+        playbackNonce: nextNonce,
       });
       return;
     }
@@ -255,13 +279,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         duration: cachedMaster.duration,
         audioStreamDetails: cachedMaster.details || null,
         dynamicVideoId: instantVideoId,
+        playbackNonce: nextNonce,
       });
 
-      // Background pre-cache next track in queue
-      const nextIdx = (index >= 0 ? index : 0) + 1;
-      if (newQueue[nextIdx] && !playsFromSource(newQueue[nextIdx])) {
-        resolveMasterAudioStream(newQueue[nextIdx].title, newQueue[nextIdx].artistName, state.streamingQuality);
-      }
+      // Background pre-cache next track in queue (wrapping on Repeat All)
+      preCacheNextTrack(newQueue, index, state.repeatMode, state.streamingQuality);
       return;
     }
 
@@ -280,6 +302,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       progress: 0,
       duration: track.duration || 180,
       dynamicVideoId: instantVideoId,
+      playbackNonce: nextNonce,
     });
 
     if (!instantVideoId) {
@@ -316,14 +339,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
               streamUrl: fallbackPreview,
             },
           });
+        } else {
+          // Avoid leaving playback state stuck as playing when no stream could be resolved
+          set({ isPlaying: false });
         }
       }
 
-      // Pre-cache next song in queue in background
-      const nextIdx = (index >= 0 ? index : 0) + 1;
-      if (newQueue[nextIdx] && !playsFromSource(newQueue[nextIdx])) {
-        resolveMasterAudioStream(newQueue[nextIdx].title, newQueue[nextIdx].artistName, state.streamingQuality);
-      }
+      // Pre-cache next song in queue in background (wrapping on Repeat All)
+      preCacheNextTrack(newQueue, index, get().repeatMode, state.streamingQuality);
     });
   },
 
@@ -354,7 +377,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (queue.length === 0) return;
 
     if (repeatMode === 'one') {
-      set({ progress: 0, seekTarget: 0, isPlaying: true });
+      // Bump playbackNonce so AudioEngine always restarts & plays even if the element already ended.
+      set({
+        progress: 0,
+        seekTarget: 0,
+        isPlaying: true,
+        playbackNonce: state.playbackNonce + 1,
+      });
       return;
     }
 
@@ -363,13 +392,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       if (repeatMode === 'all') {
         nextIndex = 0;
       } else {
-        set({ isPlaying: false, progress: 0 });
+        // Rewind underlying media to 0:00 at queue end so manual resume plays from start.
+        set({ isPlaying: false, progress: 0, seekTarget: 0 });
         return;
       }
     }
 
-    if (isShuffled) {
-      nextIndex = Math.floor(Math.random() * queue.length);
+    if (isShuffled && queue.length > 1) {
+      const candidates = queue.map((_, idx) => idx).filter((idx) => idx !== queueIndex);
+      nextIndex = candidates[Math.floor(Math.random() * candidates.length)];
     }
 
     state.setTrack(queue[nextIndex], queue, nextIndex);
@@ -420,8 +451,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set((state) => {
       const modes: RepeatMode[] = ['off', 'all', 'one'];
       const currentIndex = modes.indexOf(state.repeatMode);
-      return { repeatMode: modes[(currentIndex + 1) % modes.length] };
+      const next = modes[(currentIndex + 1) % modes.length];
+      try {
+        localStorage.setItem('wavelength_repeat_mode', next);
+      } catch {}
+      return { repeatMode: next };
     }),
+
+  setRepeatMode: (mode) => {
+    try {
+      localStorage.setItem('wavelength_repeat_mode', mode);
+    } catch {}
+    set({ repeatMode: mode });
+  },
+
+  hydrateRepeatMode: () => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem('wavelength_repeat_mode');
+      if (raw === 'off' || raw === 'all' || raw === 'one') {
+        set({ repeatMode: raw });
+      }
+    } catch {}
+  },
 
   togglePlaybackMode: () =>
     set((state) => ({
