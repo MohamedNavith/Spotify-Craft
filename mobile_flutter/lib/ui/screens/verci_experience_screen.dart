@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../audio/playback_planner.dart';
 import '../../core/models.dart';
 import '../../core/palette_extractor.dart';
 import '../../core/theme.dart';
@@ -88,11 +89,10 @@ class _VerciExperienceScreenState extends ConsumerState<VerciExperienceScreen>
   Future<void> _ensureLyricsLoaded(WavelengthTrack track) async {
     if (_loadedTrackId == track.id) return;
     _loadedTrackId = track.id;
-    setState(() {
-      _loadingLyrics = true;
-      _lyrics = null;
-      _lastScrolledIdx = -1;
-    });
+    // Update pending state inline rather than calling setState synchronously during build().
+    _loadingLyrics = true;
+    _lyrics = null;
+    _lastScrolledIdx = -1;
     final res = await ref.read(catalogServiceProvider).getLyricsForTrack(track);
     if (mounted && _loadedTrackId == track.id) {
       setState(() {
@@ -117,8 +117,10 @@ class _VerciExperienceScreenState extends ConsumerState<VerciExperienceScreen>
       backgroundColor: const Color(0xFF14151A),
       builder: (ctx) => Consumer(
         builder: (ctx, ref, _) {
+          ref.watch(audioEngineTickProvider);
           final effects = ref.watch(displayEffectsProvider);
           final notifier = ref.read(displayEffectsProvider.notifier);
+          final handler = ref.watch(audioHandlerProvider);
           return SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
@@ -243,6 +245,33 @@ class _VerciExperienceScreenState extends ConsumerState<VerciExperienceScreen>
                         ),
                       ),
                     ],
+                  ),
+                  const Divider(height: 24),
+                  const Text(
+                    'PLAYBACK REPEAT',
+                    style: TextStyle(
+                        fontSize: 11,
+                        letterSpacing: 1.1,
+                        color: Colors.white54,
+                        fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: RepeatModeSetting.values.map((mode) {
+                      final active = handler.repeatMode == mode;
+                      final label = PlaybackPlanner.repeatModeLabel(mode);
+                      return ChoiceChip(
+                        label: Text(label),
+                        selected: active,
+                        selectedColor: WavelengthColors.emerald,
+                        labelStyle: TextStyle(
+                          color: active ? Colors.black : Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        onSelected: (_) => handler.setRepeatSetting(mode),
+                      );
+                    }).toList(),
                   ),
                 ],
               ),
@@ -713,14 +742,27 @@ class _VerciExperienceScreenState extends ConsumerState<VerciExperienceScreen>
                             },
                           ),
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                             children: [
                               IconButton(
+                                tooltip: handler.shuffleEnabled
+                                    ? 'Shuffle: On'
+                                    : 'Shuffle: Off',
+                                icon: Icon(
+                                  Icons.shuffle_rounded,
+                                  color: handler.shuffleEnabled
+                                      ? WavelengthColors.emerald
+                                      : Colors.white60,
+                                  size: 22,
+                                ),
+                                onPressed: handler.toggleShuffle,
+                              ),
+                              IconButton(
+                                tooltip: 'Previous track',
                                 icon: const Icon(Icons.skip_previous_rounded,
                                     color: Colors.white70, size: 28),
                                 onPressed: handler.skipToPrevious,
                               ),
-                              const SizedBox(width: 24),
                               Container(
                                 width: 52,
                                 height: 52,
@@ -729,6 +771,7 @@ class _VerciExperienceScreenState extends ConsumerState<VerciExperienceScreen>
                                   shape: BoxShape.circle,
                                 ),
                                 child: IconButton(
+                                  tooltip: handler.isPlaying ? 'Pause' : 'Play',
                                   icon: Icon(
                                     handler.isPlaying
                                         ? Icons.pause_rounded
@@ -741,11 +784,43 @@ class _VerciExperienceScreenState extends ConsumerState<VerciExperienceScreen>
                                       : handler.play(),
                                 ),
                               ),
-                              const SizedBox(width: 24),
                               IconButton(
+                                tooltip: 'Next track',
                                 icon: const Icon(Icons.skip_next_rounded,
                                     color: Colors.white70, size: 28),
                                 onPressed: handler.skipToNext,
+                              ),
+                              IconButton(
+                                tooltip:
+                                    'Repeat: ${PlaybackPlanner.repeatModeLabel(handler.repeatMode)}',
+                                icon: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      handler.repeatMode ==
+                                              RepeatModeSetting.one
+                                          ? Icons.repeat_one_rounded
+                                          : Icons.repeat_rounded,
+                                      color: handler.repeatMode !=
+                                              RepeatModeSetting.off
+                                          ? WavelengthColors.emerald
+                                          : Colors.white60,
+                                      size: 22,
+                                    ),
+                                    if (handler.repeatMode !=
+                                        RepeatModeSetting.off)
+                                      Container(
+                                        margin: const EdgeInsets.only(top: 2),
+                                        width: 4,
+                                        height: 4,
+                                        decoration: const BoxDecoration(
+                                          color: WavelengthColors.emerald,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                onPressed: handler.cycleRepeatMode,
                               ),
                             ],
                           ),

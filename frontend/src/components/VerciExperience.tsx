@@ -13,8 +13,11 @@ import {
   Orbit,
   Pause,
   Play,
+  Repeat,
+  Repeat1,
   RotateCcw,
   Settings,
+  Shuffle,
   SkipBack,
   SkipForward,
   Sparkles,
@@ -110,6 +113,11 @@ export default function VerciExperience() {
     nextTrack,
     prevTrack,
     seek,
+    isShuffled,
+    toggleShuffle,
+    repeatMode,
+    cycleRepeat,
+    setRepeatMode,
     isVerciOpen,
     setIsVerciOpen,
     verciStyle,
@@ -211,6 +219,9 @@ export default function VerciExperience() {
 
     let isMounted = true;
     async function fetchTrackLyrics() {
+      // Clear stale lyrics immediately when transitioning to a new track in Verci.
+      setLyrics([]);
+      setPlainLyrics(null);
       setIsLoading(true);
       const cleanTitle = cleanTitleString(currentTrack?.title || '');
       const cleanArtist = cleanTitleString(currentTrack?.artistName || '');
@@ -655,6 +666,34 @@ export default function VerciExperience() {
                     className="w-full accent-spotify-green cursor-pointer h-1 bg-white/20 rounded-full"
                   />
                 </div>
+
+                {/* Playback Repeat Mode inside Verci & Lumn */}
+                <div className="flex flex-col gap-1.5 pt-1 border-t border-white/10">
+                  <span className="text-[10px] font-bold text-white/50 uppercase tracking-wider">
+                    Playback Repeat
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([
+                      { id: 'off', label: 'Off' },
+                      { id: 'all', label: 'Repeat All' },
+                      { id: 'one', label: 'Repeat One' },
+                    ] as const).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setRepeatMode(opt.id)}
+                        aria-pressed={repeatMode === opt.id}
+                        className={`px-2 py-1.5 rounded-md font-semibold text-center transition-all ${
+                          repeatMode === opt.id
+                            ? 'bg-spotify-green text-black'
+                            : 'bg-white/5 hover:bg-white/10 text-white/80'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -1074,16 +1113,32 @@ export default function VerciExperience() {
         </div>
 
         {/* Playback Controls & Explicit Exit Mode Button */}
-        <div className="w-full max-w-xl flex items-center justify-between px-2 pt-1">
+        <div className="w-full max-w-xl flex items-center justify-center sm:justify-between px-2 pt-1">
           {/* Left indicator / hint */}
           <div className="w-20 hidden sm:block text-[10px] text-white/40 font-mono">
             ESC to exit
           </div>
-          <div className="w-20 sm:hidden" />
 
-          {/* Center Playback Controls */}
-          <div className="flex items-center gap-5 md:gap-6">
+          {/* Center Playback Controls (including Shuffle & Repeat inside Verci & Lumn) */}
+          <div className="flex items-center gap-3 sm:gap-5 md:gap-6">
             <button
+              type="button"
+              onClick={toggleShuffle}
+              aria-label={isShuffled ? 'Disable shuffle' : 'Enable shuffle'}
+              aria-pressed={isShuffled}
+              title={isShuffled ? 'Shuffle: On (S)' : 'Shuffle: Off (S)'}
+              className={`p-2 relative hover:scale-110 active:scale-95 transition-all ${
+                isShuffled ? 'text-spotify-green' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <Shuffle className="w-4 h-4" />
+              {isShuffled && (
+                <span className="w-1 h-1 bg-spotify-green rounded-full absolute bottom-0.5 left-1/2 -translate-x-1/2" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={prevTrack}
               aria-label="Previous track"
               className="p-2 text-white/70 hover:text-white hover:scale-110 active:scale-95 transition-all"
@@ -1091,6 +1146,7 @@ export default function VerciExperience() {
               <SkipBack className="w-5 h-5" />
             </button>
             <button
+              type="button"
               onClick={togglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
               className="w-12 h-12 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-xl"
@@ -1102,16 +1158,37 @@ export default function VerciExperience() {
               )}
             </button>
             <button
+              type="button"
               onClick={nextTrack}
               aria-label="Next track"
               className="p-2 text-white/70 hover:text-white hover:scale-110 active:scale-95 transition-all"
             >
               <SkipForward className="w-5 h-5" />
             </button>
+
+            <button
+              type="button"
+              onClick={cycleRepeat}
+              aria-label={`Repeat mode: ${repeatMode}`}
+              aria-pressed={repeatMode !== 'off'}
+              title={`Repeat mode: ${repeatMode === 'off' ? 'Off' : repeatMode === 'all' ? 'Repeat All' : 'Repeat One'} (R)`}
+              className={`p-2 relative hover:scale-110 active:scale-95 transition-all ${
+                repeatMode !== 'off' ? 'text-spotify-green' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              {repeatMode === 'one' ? (
+                <Repeat1 className="w-4 h-4" />
+              ) : (
+                <Repeat className="w-4 h-4" />
+              )}
+              {repeatMode !== 'off' && (
+                <span className="w-1 h-1 bg-spotify-green rounded-full absolute bottom-0.5 left-1/2 -translate-x-1/2" />
+              )}
+            </button>
           </div>
 
-          {/* Right Spacer (Keeps transport controls centered) */}
-          <div className="w-20" />
+          {/* Right Spacer (Keeps transport controls centered on larger viewports) */}
+          <div className="w-20 hidden sm:block" />
         </div>
       </footer>
     </div>
