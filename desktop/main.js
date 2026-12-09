@@ -1,5 +1,38 @@
-const { app, BrowserWindow, globalShortcut, session } = require('electron');
+const { app, BrowserWindow, globalShortcut, net, protocol, session } = require('electron');
+const fs = require('node:fs');
 const path = require('path');
+const { pathToFileURL } = require('node:url');
+
+const localExport = path.join(__dirname, '..', 'frontend', 'out');
+const localAppUrl = 'wavelength://app/';
+const hostedAppUrl = 'https://mohamednavith.github.io/Spotify-Craft/';
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'wavelength', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+function serveLocalExport(request) {
+  const url = new URL(request.url);
+  if (url.host !== 'app') return new Response(null, { status: 404 });
+
+  let pathname;
+  try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  if (pathname.includes('\\') || pathname.includes('\0')) {
+    return new Response(null, { status: 400 });
+  }
+
+  const relativePath = pathname.replace(/^\/+/, '');
+  const asset = path.resolve(localExport, relativePath, ...(pathname.endsWith('/') ? ['index.html'] : []));
+  const withinExport = path.relative(localExport, asset);
+  if (withinExport.startsWith('..') || path.isAbsolute(withinExport) || !fs.existsSync(asset)) {
+    return new Response(null, { status: 404 });
+  }
+  return net.fetch(pathToFileURL(asset).href, { headers: request.headers });
+}
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -27,19 +60,12 @@ function createWindow() {
     },
   });
 
-  const localOutHtml = path.join(__dirname, '..', 'frontend', 'out', 'index.html');
-  const fs = require('fs');
-  const appUrl = process.env.APP_URL || 'https://mohamednavith.github.io/Spotify-Craft/';
-
-  if (!process.env.APP_URL && fs.existsSync(localOutHtml)) {
-    mainWindow.loadFile(localOutHtml);
-  } else {
-    mainWindow.loadURL(appUrl).catch(() => {
-      if (fs.existsSync(localOutHtml)) {
-        mainWindow.loadFile(localOutHtml);
-      }
-    });
-  }
+  const hasLocalExport = fs.existsSync(path.join(localExport, 'index.html'));
+  const defaultUrl = hasLocalExport ? localAppUrl : hostedAppUrl;
+  mainWindow.loadURL(process.env.APP_URL || defaultUrl).catch(error => {
+    if (process.env.APP_URL && hasLocalExport) return mainWindow.loadURL(localAppUrl);
+    console.warn('Could not load Wavelength:', error);
+  });
 
   // Global Media Key Shortcuts for Windows
   try {
@@ -60,6 +86,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  protocol.handle('wavelength', serveLocalExport);
   // Ad-Free Media Engine: Intercept and drop all video advertising network requests
   if (session && session.defaultSession) {
     session.defaultSession.webRequest.onBeforeRequest(

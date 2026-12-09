@@ -13,6 +13,7 @@ export default function AudioEngine() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
   const prevTrackIdRef = useRef<string | null>(null);
+  const loadedSrcRef = useRef<string | null>(null);
 
   const {
     currentTrack,
@@ -31,6 +32,7 @@ export default function AudioEngine() {
     prevTrack,
     togglePlay,
     repeatMode,
+    playbackNonce,
     isNowPlayingVideoOpen,
     toggleNowPlayingVideo,
     dynamicVideoId,
@@ -39,7 +41,15 @@ export default function AudioEngine() {
     sleepTimerEndTime,
     setSleepTimer,
     setIsPlaying,
+    hydrateRepeatMode,
   } = usePlayerStore();
+
+  const prevPlaybackNonceRef = useRef<number>(playbackNonce);
+
+  // Hydrate persisted repeat mode after mount to avoid SSR/static-export hydration mismatch.
+  useEffect(() => {
+    hydrateRepeatMode();
+  }, [hydrateRepeatMode]);
 
   const isLocalOrOffline = playsFromSource(currentTrack);
 
@@ -64,24 +74,23 @@ export default function AudioEngine() {
     };
   }, [currentTrack, videoId, isLocalOrOffline, setDynamicVideoId]);
 
-  // Track Ended Handler
+  // Track Ended Handler (reads fresh store state to avoid stale closures)
   const handleTrackEnded = () => {
-    if (sleepTimerMinutes === -1) {
-      setIsPlaying(false);
-      setSleepTimer(null);
-      if (audioRef.current) audioRef.current.pause();
+    const store = usePlayerStore.getState();
+    if (!store.isPlaying || !audioRef.current?.ended) return;
+
+    if (store.sleepTimerMinutes === -1) {
+      store.setIsPlaying(false);
+      store.setSleepTimer(null);
+      store.setProgress(0);
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+      }
       return;
     }
 
-    if (repeatMode === 'one') {
-      if (audioRef.current) {
-        audioRef.current.currentTime = 0;
-        audioRef.current.play().catch(() => {});
-      }
-      setProgress(0);
-    } else {
-      nextTrack();
-    }
+    store.nextTrack();
   };
 
   // Sleep Timer Countdown Listener
@@ -97,12 +106,13 @@ export default function AudioEngine() {
     return () => clearInterval(interval);
   }, [sleepTimerEndTime, setIsPlaying, setSleepTimer]);
 
-  // 1. Audio Source Loading: Directly bind HTML5 Audio to streamUrl
+  // 1. Audio Source Loading & Replay Handling: Bind HTML5 Audio to streamUrl and playbackNonce
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
     if (!currentTrack || !currentTrack.streamUrl) {
+      loadedSrcRef.current = null;
       audio.pause();
       audio.removeAttribute('src');
       return;
@@ -112,43 +122,27 @@ export default function AudioEngine() {
       setDuration(currentTrack.duration);
     }
 
-    const currentSrc = audio.src;
     const newSrc = currentTrack.streamUrl;
+    const sourceChanged = loadedSrcRef.current !== newSrc;
     const isNewTrack = prevTrackIdRef.current !== currentTrack.id;
+    const isNewRequest = prevPlaybackNonceRef.current !== playbackNonce;
 
-    if (currentSrc !== newSrc) {
+    if (isNewTrack) useAuthStore.getState().incrementSongCount();
+
+    if (sourceChanged) {
       const prevTime = audio.currentTime;
+      loadedSrcRef.current = newSrc;
+      prevPlaybackNonceRef.current = playbackNonce;
       audio.src = newSrc;
       audio.load();
 
-      if (isNewTrack) {
-        // Changing to a new track: ALWAYS start from 0:00!
+      if (isNewTrack || isNewRequest) {
+        // Changing or replaying a track: ALWAYS start from 0:00!
         prevTrackIdRef.current = currentTrack.id;
         audio.currentTime = 0;
         setProgress(0);
-        useAuthStore.getState().incrementSongCount();
-
-        // Equal-Power Trigonometric Audio Ramp (sin(t * PI / 2))
-        const targetVol = isMuted ? 0 : volume;
-        audio.volume = 0;
-        const rampStart = performance.now();
-        const rampDuration = 450;
-        const ramp = () => {
-          const elapsed = performance.now() - rampStart;
-          const ratio = Math.min(1, elapsed / rampDuration);
-          const factor = Math.sin(ratio * (Math.PI / 2));
-          if (audioRef.current) {
-            audioRef.current.volume = targetVol * factor;
-          }
-          if (ratio < 1) {
-            requestAnimationFrame(ramp);
-          } else if (audioRef.current) {
-            audioRef.current.volume = targetVol;
-          }
-        };
-        requestAnimationFrame(ramp);
       } else {
-        // If same track received its full master stream: always start cleanly from 0:00
+        // If same track received its full master stream: preserve playback position cleanly
         if (prevTime < 2) {
           audio.currentTime = 0;
         } else if (prevTime < (currentTrack.duration || 300)) {
@@ -156,16 +150,16 @@ export default function AudioEngine() {
         }
       }
 
-      if (isPlaying) {
-        const playPromise = audio.play();
-        if (playPromise !== undefined) {
-          playPromise.catch((err) => {
-            console.warn('Waiting for user gesture to play:', err.message);
-          });
-        }
-      }
+      playAudio(audio);
+    } else if (isNewTrack || isNewRequest) {
+      // Same track & stream restarted (e.g. Repeat All on a 1-song queue or Repeat One via Next)
+      prevTrackIdRef.current = currentTrack.id;
+      prevPlaybackNonceRef.current = playbackNonce;
+      setProgress(0);
+      audio.currentTime = 0;
+      playAudio(audio);
     }
-  }, [currentTrack?.id, currentTrack?.streamUrl, currentTrack?.duration, setDuration, setProgress, isPlaying]);
+  }, [currentTrack?.id, currentTrack?.streamUrl, currentTrack?.duration, playbackNonce, setDuration, setProgress]);
 
   // Real-time Listening Watchtime Tracker
   useEffect(() => {
@@ -181,19 +175,20 @@ export default function AudioEngine() {
   // 2. Play / Pause Synchronization
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !currentTrack?.streamUrl) return;
+    if (!audio || !loadedSrcRef.current) return;
 
     if (isPlaying) {
-      const playPromise = audio.play();
-      if (playPromise !== undefined) {
-        playPromise.catch((err) => {
-          console.warn('Play interrupted or waiting for user gesture:', err.message);
-        });
+      if (audio.ended) {
+        audio.currentTime = 0;
+        setProgress(0);
+      }
+      if (audio.paused) {
+        playAudio(audio);
       }
     } else {
       audio.pause();
     }
-  }, [isPlaying, currentTrack?.streamUrl]);
+  }, [isPlaying, setProgress]);
 
   // 3. Volume and Mute Control
   useEffect(() => {
@@ -204,9 +199,13 @@ export default function AudioEngine() {
 
   // 4. Seek Handling
   useEffect(() => {
-    if (seekTarget !== null && audioRef.current) {
-      audioRef.current.currentTime = seekTarget;
+    const audio = audioRef.current;
+    if (seekTarget !== null && audio) {
+      audio.currentTime = seekTarget;
       clearSeek();
+      if (audio.paused && loadedSrcRef.current) {
+        playAudio(audio);
+      }
     }
   }, [seekTarget, clearSeek]);
 
@@ -291,6 +290,7 @@ export default function AudioEngine() {
       <audio
         ref={audioRef}
         preload="auto"
+        loop={repeatMode === 'one' && sleepTimerMinutes !== -1}
         onTimeUpdate={() => {
           if (audioRef.current && isFinite(audioRef.current.currentTime)) {
             setProgress(audioRef.current.currentTime);
@@ -326,10 +326,15 @@ export default function AudioEngine() {
                 currentTrack.artistName,
                 'high-quality',
               );
-              if (fresh?.streamUrl && audioRef.current && usePlayerStore.getState().currentTrack?.id === currentTrack.id) {
-                audioRef.current.src = fresh.streamUrl;
-                audioRef.current.play().catch(() => {});
-                usePlayerStore.getState().setAudioStreamDetails({
+              const latest = usePlayerStore.getState();
+              const audio = audioRef.current;
+              if (fresh?.streamUrl && audio && latest.playbackNonce === playbackNonce &&
+                  latest.currentTrack?.streamUrl === currentTrack.streamUrl && loadedSrcRef.current !== fresh.streamUrl) {
+                loadedSrcRef.current = fresh.streamUrl;
+                audio.src = fresh.streamUrl;
+                audio.load();
+                playAudio(audio);
+                latest.setAudioStreamDetails({
                   ...(fresh.details || {
                     codec: 'AAC',
                     bitrate: '320 kbps',
@@ -415,4 +420,17 @@ export default function AudioEngine() {
       )}
     </>
   );
+}
+
+function playAudio(audio: HTMLAudioElement) {
+  const { isPlaying, playbackNonce } = usePlayerStore.getState();
+  if (!isPlaying) return;
+  const src = audio.src;
+  void audio.play().catch(error => {
+    if (error?.name === 'AbortError') return;
+    const latest = usePlayerStore.getState();
+    if (latest.playbackNonce !== playbackNonce || audio.src !== src || !latest.isPlaying) return;
+    if (error?.name === 'NotAllowedError') latest.setIsPlaying(false);
+    console.warn('Unable to start audio:', error?.message || error);
+  });
 }

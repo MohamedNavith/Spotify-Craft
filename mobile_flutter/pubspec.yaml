@@ -1,7 +1,7 @@
 name: wavelength_app
 description: "Wavelength - Hi-Res & Lossless Music Streaming"
 publish_to: 'none'
-version: 3.0.0+10
+version: 3.0.0+11
 
 environment:
   sdk: ^3.14.0

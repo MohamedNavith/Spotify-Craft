@@ -17,6 +17,7 @@ import '../data/curated_catalog.dart';
 import '../data/master_audio_resolver.dart';
 import '../platform/native_bridge.dart';
 import 'headset_click_detector.dart';
+import 'playback_planner.dart';
 
 class EqPreset {
   const EqPreset(this.name, this.bandGainsMb, {this.bassBoost = 0});
@@ -97,6 +98,8 @@ class WavelengthAudioHandler extends BaseAudioHandler
   int _loadGeneration = 0;
   bool _currentSourceReady = false;
   Duration? _resumePosition;
+  int? _completingGeneration;
+  LoopMode? _activeLoopMode = LoopMode.off;
   int _consecutiveFailures = 0;
   bool _resolvingTrack = false;
   String? _statusMessage;
@@ -194,6 +197,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
     final repIdx = _prefs.getInt(_prefRepeat) ?? 0;
     _repeatMode =
         RepeatModeSetting.values[repIdx.clamp(0, RepeatModeSetting.values.length - 1)];
+    await _syncPlayerLoopMode();
     _speed = _prefs.getDouble(_prefSpeed) ?? 1.0;
     _normalizeAudio = _prefs.getBool(_prefNormalize) ?? true;
     _autoplayRadio = _prefs.getBool(_prefAutoplay) ?? true;
@@ -233,7 +237,9 @@ class WavelengthAudioHandler extends BaseAudioHandler
     _player.playbackEventStream.listen((_) => _syncPlaybackState());
     _player.playerStateStream.listen((st) {
       _syncPlaybackState();
-      if (st.processingState == ProcessingState.completed) {
+      // Guard against duplicate completed events emitted while pausing/reloading the ended source.
+      if (st.processingState == ProcessingState.completed &&
+          _currentSourceReady && !_manuallyPaused) {
         unawaited(_handleTrackCompleted());
       }
     });
@@ -429,6 +435,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
 
       await _player.setSpeed(_speed);
       await _player.setVolume(_volume);
+      await _syncPlayerLoopMode();
       if (gen != _loadGeneration) return;
       _currentSourceReady = true;
       _currentStreamDetails = resolved.details;
@@ -467,8 +474,10 @@ class WavelengthAudioHandler extends BaseAudioHandler
         _toastController.add('Skipped unplayable track "${t.title}"');
         await skipToNext();
       } else {
+        _manuallyPaused = true;
         _toastController.add('Could not play "${t.title}"');
         _syncPlaybackState();
+        _emitChange();
       }
     }
   }
@@ -608,6 +617,17 @@ class WavelengthAudioHandler extends BaseAudioHandler
     if (!_currentSourceReady || _player.processingState == ProcessingState.idle) {
       await _loadTrackAtCursor(autoPlay: true, initialPosition: _resumePosition);
     } else {
+      if (_player.processingState == ProcessingState.completed) {
+        try {
+          await _player.seek(Duration.zero);
+        } catch (_) {
+          if (generation == _loadGeneration && !_manuallyPaused) {
+            await _loadTrackAtCursor(autoPlay: true);
+          }
+          return;
+        }
+      }
+      if (generation != _loadGeneration || _manuallyPaused) return;
       unawaited(_playSafely(generation));
     }
     unawaited(_syncWidgetNow());
@@ -694,10 +714,13 @@ class WavelengthAudioHandler extends BaseAudioHandler
     }
     if (_autoplayRadio && currentTrack != null) {
       final generation = _loadGeneration;
-      final trackId = currentTrack!.id;
-      final radioTracks =
-          await CatalogService(db: _db).buildSongRadio(currentTrack!, localPool: CuratedCatalog.allTracks);
-      if (generation != _loadGeneration || currentTrack?.id != trackId || _manuallyPaused) return;
+      final track = currentTrack!;
+      List<WavelengthTrack> radioTracks = [];
+      try {
+        radioTracks = await CatalogService(db: _db)
+            .buildSongRadio(track, localPool: CuratedCatalog.allTracks);
+      } catch (_) {}
+      if (generation != _loadGeneration || currentTrack?.id != track.id || _manuallyPaused) return;
       if (radioTracks.isNotEmpty) {
         final nextStart = _tracks.length;
         _tracks.addAll(radioTracks);
@@ -739,20 +762,41 @@ class WavelengthAudioHandler extends BaseAudioHandler
   }
 
   Future<void> _handleTrackCompleted() async {
-    if (_sleepEndOfTrack) {
-      _sleepEndOfTrack = false;
-      _sleepTimerEndsAt = null;
-      await pause();
-      _toastController.add('Sleep timer stopped playback at end of track');
-      _emitChange();
-      return;
+    final generation = _loadGeneration;
+    if (_completingGeneration == generation) return;
+    _completingGeneration = generation;
+    try {
+      final action = PlaybackPlanner.resolveCompletionAction(
+        repeatMode: _repeatMode,
+        sleepEndOfTrack: _sleepEndOfTrack,
+        orderCursor: _orderCursor,
+        queueLength: _playOrder.length,
+        autoplayRadio: _autoplayRadio,
+      );
+
+      switch (action) {
+        case CompletionAction.stopForSleepTimer:
+          _sleepEndOfTrack = false;
+          _sleepTimerEndsAt = null;
+          await pause();
+          unawaited(_syncPlayerLoopMode());
+          if (generation != _loadGeneration || !_manuallyPaused) return;
+          _toastController.add('Sleep timer stopped playback at end of track');
+          _emitChange();
+          return;
+        case CompletionAction.repeatCurrentTrack:
+          await play();
+          return;
+        case CompletionAction.advanceToNextTrack:
+        case CompletionAction.wrapToQueueStart:
+        case CompletionAction.startAutoplayRadio:
+        case CompletionAction.stopAtQueueEnd:
+          await skipToNext();
+          return;
+      }
+    } finally {
+      if (_completingGeneration == generation) _completingGeneration = null;
     }
-    if (_repeatMode == RepeatModeSetting.one) {
-      await seek(Duration.zero);
-      await play();
-      return;
-    }
-    await skipToNext();
   }
 
   @override
@@ -792,12 +836,45 @@ class WavelengthAudioHandler extends BaseAudioHandler
     _emitChange();
   }
 
-  Future<void> cycleRepeatMode() async {
-    final nextIdx = (_repeatMode.index + 1) % RepeatModeSetting.values.length;
-    _repeatMode = RepeatModeSetting.values[nextIdx];
+  Future<void> _syncPlayerLoopMode() async {
+    final target = (_repeatMode == RepeatModeSetting.one && !_sleepEndOfTrack)
+        ? LoopMode.one
+        : LoopMode.off;
+    if (_activeLoopMode == target) return;
+    _activeLoopMode = target;
+    try {
+      await _player.setLoopMode(target);
+    } catch (_) {
+      if (_activeLoopMode == target) _activeLoopMode = null;
+    }
+  }
+
+  Future<void> _applyRepeatMode(RepeatModeSetting next) async {
+    _repeatMode = next;
     await _prefs.setInt(_prefRepeat, _repeatMode.index);
+    await _syncPlayerLoopMode();
     _syncPlaybackState();
     _emitChange();
+  }
+
+  Future<void> cycleRepeatMode() async {
+    await _applyRepeatMode(PlaybackPlanner.nextRepeatMode(_repeatMode));
+  }
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    final mapped = switch (repeatMode) {
+      AudioServiceRepeatMode.none => RepeatModeSetting.off,
+      AudioServiceRepeatMode.one => RepeatModeSetting.one,
+      AudioServiceRepeatMode.all ||
+      AudioServiceRepeatMode.group =>
+        RepeatModeSetting.all,
+    };
+    await _applyRepeatMode(mapped);
+  }
+
+  Future<void> setRepeatSetting(RepeatModeSetting mode) async {
+    await _applyRepeatMode(mode);
   }
 
   Future<void> setStreamQuality(StreamQuality newQuality) async {
@@ -973,6 +1050,7 @@ class WavelengthAudioHandler extends BaseAudioHandler
   void setSleepTimer(Duration? duration, {bool endOfTrack = false}) {
     _sleepTimer?.cancel();
     _sleepEndOfTrack = endOfTrack;
+    unawaited(_syncPlayerLoopMode());
     if (endOfTrack) {
       _sleepTimerEndsAt = null;
       _emitChange();

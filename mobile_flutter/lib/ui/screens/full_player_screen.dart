@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../audio/playback_planner.dart';
 import '../../core/models.dart';
 import '../../core/palette_extractor.dart';
 import '../../core/theme.dart';
@@ -673,6 +674,20 @@ class _FullPlayerScreenState extends ConsumerState<FullPlayerScreen>
                               letterSpacing: 1.0,
                             ),
                           ),
+                        ),
+                        IconButton(
+                          icon: Icon(
+                            handler.repeatMode == RepeatModeSetting.one
+                                ? Icons.repeat_one_rounded
+                                : Icons.repeat_rounded,
+                            color: handler.repeatMode != RepeatModeSetting.off
+                                ? WavelengthColors.emerald
+                                : Colors.white70,
+                            size: 22,
+                          ),
+                          tooltip:
+                              'Repeat: ${PlaybackPlanner.repeatModeLabel(handler.repeatMode)}',
+                          onPressed: handler.cycleRepeatMode,
                         ),
                         IconButton(
                           icon: const Icon(Icons.equalizer_rounded,
