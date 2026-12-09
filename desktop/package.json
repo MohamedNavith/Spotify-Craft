@@ -13,6 +13,7 @@
   "build": {
     "appId": "fm.wavelength.desktop",
     "productName": "Wavelength",
+    "files": ["main.js", "preload.js", "icon.*"],
     "win": {
       "target": "portable"
     },
