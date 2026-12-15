@@ -76,6 +76,7 @@ async function run() {
       id: `local:background-audio-${i}`, provider: 'local', providerTrackId: `background-audio-${i}`,
       title: `Background track ${i}`, artistName: 'Wavelength QA', duration: 4,
       streamUrl: new URL(`background-audio-${i}.wav`, root).href, streamFormat: 'wav',
+      artworkUrl: new URL('icon-192.png', root).href,
     }));
     await page.goto(root.href, { waitUntil: 'domcontentloaded' });
     await page.evaluate(playlist => {
@@ -86,6 +87,9 @@ async function run() {
     await play.click();
     await page.getByRole('slider', { name: 'Volume', exact: true }).press('ArrowLeft');
     await page.getByTitle('Verci & Lumn Cosmic Mode (Constellation Lyrics & Ambient Glow)').click();
+    await until(() => page.evaluate(() =>
+      Boolean(document.getElementById('main-content')?.style.getPropertyValue('--wl-art').trim())),
+      Boolean, 'Wavelength background (--wl-art) did not apply');
     const media = () => page.evaluate(() => {
       const audio = document.querySelector('audio');
       return {
@@ -115,6 +119,7 @@ async function run() {
     await page.getByTitle('Mute (M)', { exact: true }).click();
     await until(media, state => state.paused, 'Repeat Off did not stop at queue end');
     await page.getByRole('button', { name: 'Play Background track 1', exact: true }).click();
+    await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await until(media, state => state.src.endsWith('-1.wav') && state.time > 0.1 && state.volume === 0,
       'Muted first track did not restart');
     await other.bringToFront();
@@ -123,6 +128,7 @@ async function run() {
     assert.equal(mutedSecond.visibility, 'hidden');
     assert.equal(mutedSecond.volume, 0);
     await page.bringToFront();
+    await page.getByTitle('Exit Verci Mode (Esc)').click();
     await page.getByTitle('Unmute (M)', { exact: true }).click();
     await until(media, state => state.volume === expectedVolume, 'Unmute did not restore the selected volume');
     console.log('Background transition also retained intentional mute and restored the chosen volume on unmute.');

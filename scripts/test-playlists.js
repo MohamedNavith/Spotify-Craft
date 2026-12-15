@@ -143,12 +143,17 @@ async function verifyQueueAndOfflinePlayback(page) {
 }
 
 async function run() {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({
+    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
+  });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    const postponeUpdate = page.getByRole('button', { name: 'Remind Me Later', exact: true });
+    await page.addLocatorHandler(postponeUpdate, () => postponeUpdate.click());
     // A provider outage must leave the library and local search usable.
+    await page.route('https://api.github.com/**', (route) => route.abort());
     await page.route('https://api.jamendo.com/**', (route) => route.abort());
     await page.route('https://itunes.apple.com/**', (route) => route.abort());
     await verifyLibrary(page);

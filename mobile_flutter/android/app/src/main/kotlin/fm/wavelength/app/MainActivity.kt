@@ -19,7 +19,11 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.service.quicksettings.TileService
+import android.util.Base64
+import android.view.WindowManager
 import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -28,7 +32,12 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
+import java.security.KeyStore
 import java.util.concurrent.Executors
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : AudioServiceFragmentActivity() {
 
@@ -272,6 +281,46 @@ class MainActivity : AudioServiceFragmentActivity() {
             }
             "openBatteryOptimizationSettings" -> {
                 result.success(openBatteryOptimizationSettings())
+            }
+            "setKeepScreenOn" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                mainHandler.post {
+                    if (enabled) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+                result.success(true)
+            }
+            "secureWrite" -> {
+                val key = call.argument<String>("key")
+                val value = call.argument<String>("value")
+                if (key.isNullOrBlank() || value == null) {
+                    result.error("INVALID_ARGS", "Missing key or value", null)
+                } else {
+                    result.success(writeSecureValue(key, value))
+                }
+            }
+            "secureRead" -> {
+                val key = call.argument<String>("key")
+                if (key.isNullOrBlank()) {
+                    result.success(null)
+                } else {
+                    result.success(readSecureValue(key))
+                }
+            }
+            "secureDelete" -> {
+                val key = call.argument<String>("key")
+                if (key.isNullOrBlank()) {
+                    result.success(false)
+                } else {
+                    getSharedPreferences("wl_secure_vault", Context.MODE_PRIVATE)
+                        .edit()
+                        .remove(key)
+                        .apply()
+                    result.success(true)
+                }
             }
             else -> result.notImplemented()
         }
@@ -645,6 +694,64 @@ class MainActivity : AudioServiceFragmentActivity() {
             true
         } catch (_: Throwable) {
             false
+        }
+    }
+
+    private fun getOrCreateVaultKey(): SecretKey {
+        val alias = "fm.wavelength.app.session_key"
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getKey(alias, null)
+        if (existing is SecretKey) return existing
+        val spec = KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(spec)
+            generateKey()
+        }
+    }
+
+    private fun writeSecureValue(key: String, plainText: String): Boolean {
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateVaultKey())
+            val iv = cipher.iv
+            val ciphertext = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(1 + iv.size + ciphertext.size)
+            combined[0] = iv.size.toByte()
+            System.arraycopy(iv, 0, combined, 1, iv.size)
+            System.arraycopy(ciphertext, 0, combined, 1 + iv.size, ciphertext.size)
+            val encoded = Base64.encodeToString(combined, Base64.NO_WRAP)
+            getSharedPreferences("wl_secure_vault", Context.MODE_PRIVATE)
+                .edit()
+                .putString(key, encoded)
+                .apply()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun readSecureValue(key: String): String? {
+        return try {
+            val encoded = getSharedPreferences("wl_secure_vault", Context.MODE_PRIVATE)
+                .getString(key, null) ?: return null
+            val combined = Base64.decode(encoded, Base64.NO_WRAP)
+            if (combined.size < 2) return null
+            val ivLen = combined[0].toInt() and 0xFF
+            if (combined.size <= 1 + ivLen) return null
+            val iv = combined.copyOfRange(1, 1 + ivLen)
+            val ciphertext = combined.copyOfRange(1 + ivLen, combined.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateVaultKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+        } catch (_: Throwable) {
+            null
         }
     }
 }

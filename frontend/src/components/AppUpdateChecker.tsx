@@ -3,7 +3,7 @@
 import { ArrowDownToLine, Check, Download, RefreshCw, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-export const CURRENT_APP_VERSION = 'v2.0.0';
+export const CURRENT_APP_VERSION = 'v4.0.0';
 
 export function isNewerVersion(remote: string, current: string): boolean {
   if (!remote || !current) return false;

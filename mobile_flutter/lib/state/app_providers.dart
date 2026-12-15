@@ -6,9 +6,11 @@ import '../core/database.dart';
 import '../core/models.dart';
 import '../core/palette_extractor.dart';
 import '../data/catalog_service.dart';
+import '../data/cloud_account_service.dart';
 import '../data/master_audio_resolver.dart';
 import '../data/offline_service.dart';
 import '../data/spotify_import_service.dart';
+import '../platform/native_bridge.dart';
 import 'navigation_controller.dart';
 
 final databaseProvider = Provider<WavelengthDatabase>((ref) {
@@ -46,6 +48,27 @@ final offlineServiceProvider = Provider<OfflineService>((ref) {
 
 final spotifyImportProvider = Provider<SpotifyImportService>((ref) {
   return SpotifyImportService(catalog: ref.watch(catalogServiceProvider));
+});
+
+final cloudSyncNoticeProvider =
+    NotifierProvider<CloudSyncNoticeNotifier, String?>(
+        CloudSyncNoticeNotifier.new);
+
+class CloudSyncNoticeNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+  void setNotice(String? message) => state = message;
+}
+
+final cloudAccountProvider = Provider<CloudAccountService>((ref) {
+  final service = CloudAccountService(
+    db: ref.watch(databaseProvider),
+    onLibraryUpdated: () => ref.read(libraryTickProvider.notifier).bump(),
+    onConflictNotice: (msg) =>
+        ref.read(cloudSyncNoticeProvider.notifier).setNotice(msg),
+  );
+  ref.onDispose(service.dispose);
+  return service;
 });
 
 class LibraryTickNotifier extends Notifier<int> {
@@ -132,6 +155,8 @@ class DisplayEffectsState {
     this.verciStyle = VerciStyle.constellation,
     this.verciFont = VerciFontStyle.figtree,
     this.verciTextScale = 1.0,
+    this.verciLockscreenOverlay = false,
+    this.verciKeepScreenAwake = true,
   });
 
   final bool dynamicIslandVisible;
@@ -141,6 +166,8 @@ class DisplayEffectsState {
   final VerciStyle verciStyle;
   final VerciFontStyle verciFont;
   final double verciTextScale;
+  final bool verciLockscreenOverlay;
+  final bool verciKeepScreenAwake;
 
   DisplayEffectsState copyWith({
     bool? dynamicIslandVisible,
@@ -150,6 +177,8 @@ class DisplayEffectsState {
     VerciStyle? verciStyle,
     VerciFontStyle? verciFont,
     double? verciTextScale,
+    bool? verciLockscreenOverlay,
+    bool? verciKeepScreenAwake,
   }) {
     return DisplayEffectsState(
       dynamicIslandVisible: dynamicIslandVisible ?? this.dynamicIslandVisible,
@@ -159,6 +188,8 @@ class DisplayEffectsState {
       verciStyle: verciStyle ?? this.verciStyle,
       verciFont: verciFont ?? this.verciFont,
       verciTextScale: verciTextScale ?? this.verciTextScale,
+      verciLockscreenOverlay: verciLockscreenOverlay ?? this.verciLockscreenOverlay,
+      verciKeepScreenAwake: verciKeepScreenAwake ?? this.verciKeepScreenAwake,
     );
   }
 }
@@ -178,6 +209,8 @@ class DisplayEffectsNotifier extends Notifier<DisplayEffectsState> {
       lumnGlowIntensity: prefs.getDouble('wl_lumn_intensity') ?? 80.0,
       canvasModeEnabled: prefs.getBool('wl_canvas_enabled') ?? true,
       verciStyle: style,
+      verciLockscreenOverlay: prefs.getBool('wl_verci_lockscreen') ?? false,
+      verciKeepScreenAwake: prefs.getBool('wl_verci_awake') ?? true,
     );
   }
 
@@ -198,6 +231,13 @@ class DisplayEffectsNotifier extends Notifier<DisplayEffectsState> {
     await ref.read(sharedPrefsProvider).setDouble('wl_lumn_intensity', state.lumnGlowIntensity);
   }
 
+  Future<void> resetLumnGlow() async {
+    state = state.copyWith(lumnGlowEnabled: true, lumnGlowIntensity: 80.0);
+    final prefs = ref.read(sharedPrefsProvider);
+    await prefs.setBool('wl_lumn_glow', true);
+    await prefs.setDouble('wl_lumn_intensity', 80.0);
+  }
+
   Future<void> toggleCanvasMode([bool? value]) async {
     final next = value ?? !state.canvasModeEnabled;
     state = state.copyWith(canvasModeEnabled: next);
@@ -207,6 +247,19 @@ class DisplayEffectsNotifier extends Notifier<DisplayEffectsState> {
   Future<void> setVerciStyle(VerciStyle style) async {
     state = state.copyWith(verciStyle: style);
     await ref.read(sharedPrefsProvider).setString('wl_verci_style', style.name);
+  }
+
+  Future<void> toggleVerciLockscreenOverlay([bool? value]) async {
+    final next = value ?? !state.verciLockscreenOverlay;
+    state = state.copyWith(verciLockscreenOverlay: next);
+    await ref.read(sharedPrefsProvider).setBool('wl_verci_lockscreen', next);
+  }
+
+  Future<void> toggleVerciKeepScreenAwake([bool? value]) async {
+    final next = value ?? !state.verciKeepScreenAwake;
+    state = state.copyWith(verciKeepScreenAwake: next);
+    await ref.read(sharedPrefsProvider).setBool('wl_verci_awake', next);
+    await NativeBridge.setKeepScreenOn(next);
   }
 
   void setVerciFont(VerciFontStyle font) {

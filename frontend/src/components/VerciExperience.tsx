@@ -27,8 +27,12 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { usePlayerStore } from '../stores/usePlayerStore';
+import { usePlayerStore, NativeDesignVariant } from '../stores/usePlayerStore';
 import TrackVideoCanvas from './TrackVideoCanvas';
+import {
+  VerciConversationsStage,
+  VerciNativeDesignStage,
+} from './VerciVideoModes';
 
 interface LyricLine {
   time: number;
@@ -122,8 +126,13 @@ export default function VerciExperience() {
     setIsVerciOpen,
     verciStyle,
     setVerciStyle,
+    verciNativeVariant,
+    setVerciNativeVariant,
+    verciLockscreenOverlay,
+    setVerciLockscreenOverlay,
     isLumnGlowEnabled,
     toggleLumnGlow,
+    lyricsSyncOffset,
   } = usePlayerStore();
 
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
@@ -131,6 +140,7 @@ export default function VerciExperience() {
   const [isLoading, setIsLoading] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [keepScreenAwake, setKeepScreenAwake] = useState(true);
   const [fontChoice, setFontChoice] = useState<'sf' | 'figtree' | 'serif' | 'mono'>('figtree');
   const [textSize, setTextSize] = useState<number>(100); // 75% to 150%
   const [glowIntensity, setGlowIntensity] = useState<number>(80);
@@ -144,6 +154,23 @@ export default function VerciExperience() {
   const lyricsScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const touchStartY = useRef<number | null>(null);
   const touchStartX = useRef<number | null>(null);
+
+  // Screen Wake Lock when Keep Screen Awake is enabled
+  useEffect(() => {
+    if (!isVerciOpen || !keepScreenAwake || typeof navigator === 'undefined') return;
+    const wl = (navigator as Navigator & { wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+    if (!wl?.request) return;
+    let sentinel: { release: () => Promise<void> } | null = null;
+    let active = true;
+    wl.request('screen').then((s) => {
+      if (active) sentinel = s;
+      else void s.release().catch(() => {});
+    }).catch(() => {});
+    return () => {
+      active = false;
+      void sentinel?.release().catch(() => {});
+    };
+  }, [isVerciOpen, keepScreenAwake]);
 
   // Real-time clock for Lockscreen / Kinetic Screensaver mode
   useEffect(() => {
@@ -290,16 +317,17 @@ export default function VerciExperience() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isVerciOpen]);
 
-  // Find active lyric index
+  // Find active lyric index (honoring user sync calibration offset)
+  const effectiveProgress = progress + (lyricsSyncOffset || 0);
   const activeLineIndex = useMemo(() => {
     if (lyrics.length === 0) return -1;
     for (let i = lyrics.length - 1; i >= 0; i--) {
-      if (progress >= lyrics[i].time - 0.2) {
+      if (effectiveProgress >= lyrics[i].time - 0.2) {
         return i;
       }
     }
     return 0;
-  }, [lyrics, progress]);
+  }, [lyrics, effectiveProgress]);
 
   const activeLine = lyrics[activeLineIndex] || null;
   const nextLine = lyrics[activeLineIndex + 1] || null;
@@ -540,13 +568,15 @@ export default function VerciExperience() {
               className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-xs font-bold text-white transition-all backdrop-blur-md"
             >
               <Orbit className="w-3.5 h-3.5 text-spotify-green animate-spin-slow" />
-              <span className="capitalize">{verciStyle}</span>
+              <span className="capitalize">
+                {verciStyle === 'native' ? `Native (${verciNativeVariant})` : verciStyle}
+              </span>
               <ChevronDown className="w-3.5 h-3.5 opacity-70" />
             </button>
 
             {/* VERCI SETTINGS DROPDOWN (Matches video menu frame 2!) */}
             {isMenuOpen && (
-              <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-[#181818]/95 backdrop-blur-2xl border border-white/15 p-4 shadow-2xl z-50 text-xs flex flex-col gap-3.5 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-0 mt-2 w-76 max-h-[75vh] overflow-y-auto custom-scrollbar rounded-2xl bg-[#181818]/95 backdrop-blur-2xl border border-white/15 p-4 shadow-2xl z-50 text-xs flex flex-col gap-3.5 animate-in fade-in zoom-in-95 duration-150">
                 {/* Header */}
                 <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
                   <span className="font-extrabold text-white text-sm flex items-center gap-1.5">
@@ -558,40 +588,69 @@ export default function VerciExperience() {
                   </span>
                 </div>
 
-                {/* Style Choices */}
+                {/* Style Choices (Matches Clip 2 Menu Taxonomy) */}
                 <div className="flex flex-col gap-1">
                   <span className="text-[10px] font-bold text-white/50 uppercase tracking-wider">
                     Visual Style
                   </span>
-                  {(['constellation', 'canvas', 'spicetify', 'kinetic', 'fisheye', 'minimal'] as const).map((style) => (
-                    <button
-                      key={style}
-                      onClick={() => {
-                        setVerciStyle(style);
-                        setIsMenuOpen(false);
-                      }}
-                      className={`flex items-center justify-between px-3 py-2 rounded-lg capitalize font-bold transition-all ${
-                        verciStyle === style
-                          ? 'bg-spotify-green text-black shadow-lg'
-                          : 'hover:bg-white/10 text-white'
-                      }`}
-                    >
-                      <span>
-                        {style === 'constellation'
-                          ? '✨ Constellation (Zigzag Map)'
-                          : style === 'canvas'
-                          ? '🎬 Video Canvas & Lyrics (Reel Climax)'
-                          : style === 'spicetify'
-                          ? '🌸 Spicetify Studio (Fluid Aurora)'
-                          : style === 'kinetic'
-                          ? '⚡ Kinetic Pop (Lockscreen)'
-                          : style === 'fisheye'
-                          ? '🎯 Fisheye Karaoke Focus'
-                          : '📄 Minimalist HUD'}
-                      </span>
-                      {verciStyle === style && <span className="text-xs">✓</span>}
-                    </button>
-                  ))}
+                  {([
+                    { key: 'constellation', label: '✨ Branches / Constellation', variant: null },
+                    { key: 'conversations', label: '💬 Conversations', variant: null },
+                    { key: 'native', label: '🪪 Native Design', variant: 'mixed' as NativeDesignVariant },
+                    { key: 'native', label: '💳 Native Design Money', variant: 'money' as NativeDesignVariant },
+                    { key: 'native', label: '📍 Native Design Map', variant: 'map' as NativeDesignVariant },
+                    { key: 'native', label: '🔔 Native Design Notifications', variant: 'notifications' as NativeDesignVariant },
+                    { key: 'fisheye', label: '🎯 Fisheye Visual', variant: null },
+                    { key: 'canvas', label: '🎬 Video Canvas & Lyrics', variant: null },
+                    { key: 'spicetify', label: '🌸 Spicetify Studio', variant: null },
+                    { key: 'kinetic', label: '⚡ Kinetic Pop (Lockscreen)', variant: null },
+                    { key: 'minimal', label: '📄 Minimalist HUD', variant: null },
+                  ] as const).map((item) => {
+                    const isActive =
+                      verciStyle === item.key &&
+                      (item.variant === null || verciNativeVariant === item.variant);
+                    return (
+                      <button
+                        key={`${item.key}-${item.variant ?? 'base'}`}
+                        type="button"
+                        onClick={() => {
+                          setVerciStyle(item.key);
+                          if (item.variant !== null) setVerciNativeVariant(item.variant);
+                          setIsMenuOpen(false);
+                        }}
+                        className={`flex items-center justify-between px-3 py-1.5 rounded-lg font-bold transition-all text-left ${
+                          isActive
+                            ? 'bg-[#0A84FF] text-white shadow-lg'
+                            : 'hover:bg-white/10 text-white'
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                        {isActive && <span className="text-xs">✓</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Lockscreen Backdrop & Screen Awake (From Clip 2 Menu) */}
+                <div className="flex flex-col gap-2 pt-1 border-t border-white/10">
+                  <label className="flex items-center justify-between cursor-pointer">
+                    <span className="font-bold text-white">Keep Screen Awake</span>
+                    <input
+                      type="checkbox"
+                      checked={keepScreenAwake}
+                      onChange={(e) => setKeepScreenAwake(e.target.checked)}
+                      className="accent-spotify-green w-4 h-4 cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between cursor-pointer">
+                    <span className="font-bold text-white">Lockscreen Backdrop &amp; Dock</span>
+                    <input
+                      type="checkbox"
+                      checked={verciLockscreenOverlay}
+                      onChange={(e) => setVerciLockscreenOverlay(e.target.checked)}
+                      className="accent-spotify-green w-4 h-4 cursor-pointer"
+                    />
+                  </label>
                 </div>
 
                 {/* Font Choices */}
@@ -621,7 +680,7 @@ export default function VerciExperience() {
                   </div>
                 </div>
 
-                {/* Lumn Rim Glow Controls */}
+                {/* Lumn Rim Glow Controls + Reset */}
                 <div className="flex flex-col gap-1.5 pt-1 border-t border-white/10">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-white flex items-center gap-1.5">
@@ -647,6 +706,13 @@ export default function VerciExperience() {
                         onChange={(e) => setGlowIntensity(parseInt(e.target.value, 10))}
                         className="flex-1 accent-spotify-green cursor-pointer h-1 bg-white/20 rounded-full"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setGlowIntensity(80)}
+                        className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-white/85"
+                      >
+                        Reset
+                      </button>
                     </div>
                   )}
                 </div>
@@ -720,7 +786,7 @@ export default function VerciExperience() {
       </header>
 
       {/* CENTER STAGE: THE CHOSEN VISUALIZER ENGINE */}
-      <main className="flex-1 w-full relative z-20 flex items-center justify-center p-4">
+      <main className="flex-1 w-full relative z-20 flex items-center justify-center p-4 min-h-0 overflow-hidden">
         {isLoading ? (
           <div className="flex flex-col items-center gap-3 text-white/60">
             <Sparkles className="w-8 h-8 text-spotify-green animate-spin" />
@@ -728,6 +794,60 @@ export default function VerciExperience() {
               Aligning Constellation &amp; Syncing Lyrics...
             </span>
           </div>
+        ) : verciStyle === 'conversations' ? (
+          <VerciConversationsStage
+            track={currentTrack}
+            lyrics={lyrics}
+            plainLyrics={plainLyrics}
+            activeLineIndex={activeLineIndex}
+            progress={progress + (lyricsSyncOffset || 0)}
+            duration={duration}
+            isPlaying={isPlaying}
+            dominantColor={dominantColor}
+            secondaryColor={secondaryColor}
+            fontClass={fontClass}
+            textSize={textSize}
+            currentTimeStr={currentTimeStr}
+            currentDateStr={currentDateStr}
+            lockscreenOverlay={verciLockscreenOverlay}
+            nativeVariant={verciNativeVariant}
+            isShuffled={isShuffled}
+            repeatMode={repeatMode}
+            togglePlay={togglePlay}
+            nextTrack={nextTrack}
+            prevTrack={prevTrack}
+            seek={seek}
+            toggleShuffle={toggleShuffle}
+            cycleRepeat={cycleRepeat}
+            onOpenStudioMenu={() => setIsMenuOpen(true)}
+          />
+        ) : verciStyle === 'native' ? (
+          <VerciNativeDesignStage
+            track={currentTrack}
+            lyrics={lyrics}
+            plainLyrics={plainLyrics}
+            activeLineIndex={activeLineIndex}
+            progress={progress + (lyricsSyncOffset || 0)}
+            duration={duration}
+            isPlaying={isPlaying}
+            dominantColor={dominantColor}
+            secondaryColor={secondaryColor}
+            fontClass={fontClass}
+            textSize={textSize}
+            currentTimeStr={currentTimeStr}
+            currentDateStr={currentDateStr}
+            lockscreenOverlay={verciLockscreenOverlay}
+            nativeVariant={verciNativeVariant}
+            isShuffled={isShuffled}
+            repeatMode={repeatMode}
+            togglePlay={togglePlay}
+            nextTrack={nextTrack}
+            prevTrack={prevTrack}
+            seek={seek}
+            toggleShuffle={toggleShuffle}
+            cycleRepeat={cycleRepeat}
+            onOpenStudioMenu={() => setIsMenuOpen(true)}
+          />
         ) : lyrics.length === 0 ? (
           <div className="flex flex-col items-center text-center gap-4 max-w-lg">
             <Sparkles className="w-12 h-12 text-spotify-green/80 animate-pulse" />

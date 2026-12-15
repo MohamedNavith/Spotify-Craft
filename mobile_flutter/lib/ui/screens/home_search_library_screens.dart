@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/fuzzy_search.dart';
 import '../../core/models.dart';
 import '../../core/theme.dart';
+import '../../data/cloud_account_service.dart';
 import '../../data/curated_catalog.dart';
 import '../../data/local_audio_scanner.dart';
 import '../../state/app_providers.dart';
 import '../modals/add_to_playlist_sheet.dart';
 import '../modals/share_sheet.dart';
 import '../widgets/artwork_image.dart';
+import 'account_screen.dart';
 import 'detail_screens.dart';
 import 'spotify_import_screen.dart';
 
@@ -1439,6 +1441,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final liked = ref.watch(likedTracksProvider).value ?? const [];
     final playlists = ref.watch(userPlaylistsProvider).value ?? const [];
     final offlineList = ref.watch(offlineTracksProvider).value ?? const [];
+    final cloud = ref.watch(cloudAccountProvider);
 
     final totalOfflineMb = offlineList.fold<int>(0, (s, e) => s + e.sizeBytes) /
         (1024 * 1024);
@@ -1449,43 +1452,138 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 145),
         children: [
           // Header matching test_mobile_03_library.png
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFF9333EA), Color(0xFF4F46E5)],
+          ListenableBuilder(
+            listenable: cloud,
+            builder: (context, _) {
+              final session = cloud.session;
+              final initial = session != null && session.username.isNotEmpty
+                  ? session.username[0].toUpperCase()
+                  : 'W';
+              return Row(
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => nav.pushInActiveTab(const AccountScreen()),
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: session != null
+                              ? const [WavelengthColors.emerald, Color(0xFF059669)]
+                              : const [Color(0xFF9333EA), Color(0xFF4F46E5)],
+                        ),
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        initial,
+                        style: TextStyle(
+                          color: session != null ? Colors.black : Colors.white,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
                   ),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: const Text('W',
-                    style: TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.w900)),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text(
-                  'Your Library',
-                  style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.5),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.search_rounded),
-                onPressed: () => nav.selectTab(1),
-              ),
-              IconButton(
-                icon: const Icon(Icons.add_rounded, size: 28),
-                onPressed: _openCreatePlaylistModal,
-              ),
-            ],
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Your Library',
+                      style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -0.5),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: session != null ? '@${session.username}' : 'Sign In',
+                    icon: Icon(
+                      session != null
+                          ? Icons.verified_user_rounded
+                          : Icons.account_circle_outlined,
+                      color: session != null
+                          ? WavelengthColors.emerald
+                          : Colors.white70,
+                    ),
+                    onPressed: () => nav.pushInActiveTab(const AccountScreen()),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.search_rounded),
+                    onPressed: () => nav.selectTab(1),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.add_rounded, size: 28),
+                    onPressed: _openCreatePlaylistModal,
+                  ),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          ListenableBuilder(
+            listenable: cloud,
+            builder: (context, _) {
+              final session = cloud.session;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => nav.pushInActiveTab(const AccountScreen()),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: cloud.syncPhase == CloudSyncPhase.error
+                          ? Colors.amber.shade900.withValues(alpha: 0.32)
+                          : Theme.of(context).cardColor,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: cloud.hasPendingLocalImport
+                            ? WavelengthColors.emerald.withValues(alpha: 0.55)
+                            : Colors.white10,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          session == null
+                              ? Icons.cloud_queue_rounded
+                              : cloud.syncPhase == CloudSyncPhase.error
+                                  ? Icons.cloud_off_rounded
+                                  : Icons.cloud_done_rounded,
+                          size: 18,
+                          color: session == null
+                              ? Colors.white70
+                              : cloud.syncPhase == CloudSyncPhase.error
+                                  ? Colors.amberAccent
+                                  : WavelengthColors.emerald,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            session == null
+                                ? 'Device-only library · Sign in to sync across devices'
+                                : cloud.hasPendingLocalImport
+                                    ? '@${session.username} · Local library ready to import'
+                                    : cloud.syncPhase == CloudSyncPhase.error
+                                        ? '@${session.username} · Sync issue (${cloud.pendingOutboxCount} queued)'
+                                        : '@${session.username} · Cloud library synced',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded,
+                            size: 18, color: Colors.white54),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
           SizedBox(
             height: 38,
             child: ListView(

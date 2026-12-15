@@ -41,6 +41,7 @@ class _WavelengthAppShellState extends ConsumerState<WavelengthAppShell> {
 
   Future<void> _initRuntimeListeners() async {
     final handler = ref.read(audioHandlerProvider);
+    unawaited(ref.read(cloudAccountProvider).initialize());
 
     _toastSub = handler.toastStream.listen((msg) {
       if (mounted) {
@@ -145,6 +146,14 @@ class _WavelengthAppShellState extends ConsumerState<WavelengthAppShell> {
     final nav = ref.watch(navigationProvider);
     final effects = ref.watch(displayEffectsProvider);
     final themePref = ref.watch(themePreferenceProvider);
+    ref.listen<String?>(cloudSyncNoticeProvider, (_, next) {
+      if (next != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(next)),
+        );
+        ref.read(cloudSyncNoticeProvider.notifier).setNotice(null);
+      }
+    });
     final keyboardVisible = MediaQuery.of(context).viewInsets.bottom > 0;
     nav.setKeyboardVisible(keyboardVisible);
 

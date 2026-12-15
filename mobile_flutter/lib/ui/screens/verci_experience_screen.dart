@@ -8,8 +8,10 @@ import '../../core/models.dart';
 import '../../core/palette_extractor.dart';
 import '../../core/theme.dart';
 import '../../data/curated_catalog.dart';
+import '../../platform/native_bridge.dart';
 import '../../state/app_providers.dart';
 import '../widgets/artwork_image.dart';
+import '../widgets/verci_video_modes.dart';
 
 class _WordNode {
   const _WordNode({
@@ -57,6 +59,11 @@ class _VerciExperienceScreenState extends ConsumerState<VerciExperienceScreen>
     )..repeat(reverse: true);
     _updateClock();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) => _updateClock());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final awake = ref.read(displayEffectsProvider).verciKeepScreenAwake;
+      if (awake) unawaited(NativeBridge.setKeepScreenOn(true));
+    });
   }
 
   @override
@@ -64,6 +71,7 @@ class _VerciExperienceScreenState extends ConsumerState<VerciExperienceScreen>
     _clockTimer?.cancel();
     _pulseCtrl.dispose();
     _scrollCtrl.dispose();
+    unawaited(NativeBridge.setKeepScreenOn(false));
     if (_fullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
@@ -230,8 +238,28 @@ class _VerciExperienceScreenState extends ConsumerState<VerciExperienceScreen>
                             onChanged: notifier.setLumnGlowIntensity,
                           ),
                         ),
+                        TextButton(
+                          onPressed: notifier.resetLumnGlow,
+                          child: const Text('Reset', style: TextStyle(fontSize: 12)),
+                        ),
                       ],
                     ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Keep Screen Awake',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    value: effects.verciKeepScreenAwake,
+                    activeTrackColor: WavelengthColors.emerald,
+                    onChanged: (v) => notifier.toggleVerciKeepScreenAwake(v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Lockscreen Backdrop & Dock',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    value: effects.verciLockscreenOverlay,
+                    activeTrackColor: WavelengthColors.emerald,
+                    onChanged: (v) => notifier.toggleVerciLockscreenOverlay(v),
+                  ),
                   Row(
                     children: [
                       const Text('Text Size', style: TextStyle(fontSize: 12)),
@@ -669,6 +697,37 @@ class _VerciExperienceScreenState extends ConsumerState<VerciExperienceScreen>
                                 nextLine,
                                 activeIdx,
                                 effects,
+                              );
+                            case VerciStyle.conversations:
+                              return VerciConversationsStage(
+                                lines: lines,
+                                activeIdx: activeIdx,
+                                posMs: posMs,
+                                track: track,
+                                handler: handler,
+                                palette: palette,
+                                effects: effects,
+                                timeStr: _timeStr,
+                                dateStr: _dateStr,
+                              );
+                            case VerciStyle.nativeDesign:
+                            case VerciStyle.nativeMoney:
+                            case VerciStyle.nativeMap:
+                            case VerciStyle.nativeNotifications:
+                              final nativeMode = switch (effects.verciStyle) {
+                                VerciStyle.nativeMoney => NativeDesignMode.money,
+                                VerciStyle.nativeMap => NativeDesignMode.map,
+                                VerciStyle.nativeNotifications =>
+                                  NativeDesignMode.notifications,
+                                _ => NativeDesignMode.mixed,
+                              };
+                              return VerciNativeDesignStage(
+                                line: activeLine,
+                                activeIdx: activeIdx,
+                                posMs: posMs,
+                                track: track,
+                                mode: nativeMode,
+                                effects: effects,
                               );
                             case VerciStyle.canvas:
                             case VerciStyle.spicetify:

@@ -661,19 +661,48 @@ class _FullPlayerScreenState extends ConsumerState<FullPlayerScreen>
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        TextButton.icon(
-                          onPressed: nav.openVerci,
-                          icon: const Icon(Icons.track_changes_rounded,
-                              color: WavelengthColors.amberHiRes, size: 18),
-                          label: const Text(
-                            'VERCI',
-                            style: TextStyle(
-                              color: WavelengthColors.amberHiRes,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 11,
-                              letterSpacing: 1.0,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextButton.icon(
+                              onPressed: nav.openVerci,
+                              icon: const Icon(Icons.track_changes_rounded,
+                                  color: WavelengthColors.amberHiRes, size: 18),
+                              label: const Text(
+                                'VERCI',
+                                style: TextStyle(
+                                  color: WavelengthColors.amberHiRes,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 11,
+                                  letterSpacing: 1.0,
+                                ),
+                              ),
                             ),
-                          ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.chat_bubble_outline_rounded,
+                                  color: WavelengthColors.appleBlue, size: 19),
+                              tooltip: 'Verci Conversations',
+                              onPressed: () {
+                                ref
+                                    .read(displayEffectsProvider.notifier)
+                                    .setVerciStyle(VerciStyle.conversations);
+                                nav.openVerci();
+                              },
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.style_outlined,
+                                  color: WavelengthColors.emerald, size: 19),
+                              tooltip: 'Verci Native Design Cards',
+                              onPressed: () {
+                                ref
+                                    .read(displayEffectsProvider.notifier)
+                                    .setVerciStyle(VerciStyle.nativeDesign);
+                                nav.openVerci();
+                              },
+                            ),
+                          ],
                         ),
                         IconButton(
                           icon: Icon(

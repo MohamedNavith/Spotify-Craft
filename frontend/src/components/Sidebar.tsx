@@ -32,7 +32,9 @@ import { CURRENT_APP_VERSION, isNewerVersion } from './AppUpdateChecker';
 import { useEffect, useState } from 'react';
 import { getOfflineTracks } from '../lib/offlineStorage';
 import { deleteUserPlaylist, getUserPlaylists, UserPlaylist } from '../lib/userPlaylists';
+import { CloudSyncState, flushCloudOutbox, getCloudSyncState, subscribeCloudSync } from '../lib/cloudLibrary';
 import { searchOfficialMusic } from '../lib/officialMusic';
+import { useAuthStore } from '../stores/useAuthStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 
 export default function Sidebar() {
@@ -46,13 +48,19 @@ export default function Sidebar() {
   const [activeFilter, setActiveFilter] = useState<'all' | 'playlists' | 'artists' | 'albums'>('all');
   const [searchFilter, setSearchFilter] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const { user, isAuthenticated } = useAuthStore();
+  const [cloudSync, setCloudSync] = useState<CloudSyncState>(() => getCloudSyncState());
+
+  useEffect(() => {
+    return subscribeCloudSync(setCloudSync);
+  }, []);
 
   useEffect(() => {
     setUserPlaylists(getUserPlaylists());
     const handleUpdate = () => setUserPlaylists(getUserPlaylists());
     window.addEventListener('wavelength_playlists_updated', handleUpdate);
     return () => window.removeEventListener('wavelength_playlists_updated', handleUpdate);
-  }, []);
+  }, [user?.id]);
 
 
   const curatedAlbums = [
@@ -274,6 +282,20 @@ export default function Sidebar() {
 
           {/* Scrollable Library List */}
           <div className="flex-1 overflow-y-auto px-2 py-1 flex flex-col gap-0.5 custom-scrollbar">
+            {isAuthenticated && user && (cloudSync.status === 'error' || cloudSync.status === 'offline' || cloudSync.pendingCount > 0) && (
+              <div className="mx-1 mb-1 px-2.5 py-2 rounded-lg bg-amber-950/60 border border-amber-500/40 flex items-center justify-between gap-2 text-[11px] text-amber-200">
+                <span className="truncate">
+                  {cloudSync.error || `${cloudSync.pendingCount} sync change(s) queued`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => flushCloudOutbox(user.id)}
+                  className="px-2 py-0.5 rounded bg-white text-black font-bold shrink-0"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
             {/* Playlists Section */}
             {(activeFilter === 'all' || activeFilter === 'playlists') && (
               <>
