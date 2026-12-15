@@ -1,7 +1,61 @@
-const { app, BrowserWindow, globalShortcut, net, protocol, session } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, net, protocol, safeStorage, session } = require('electron');
 const fs = require('node:fs');
 const path = require('path');
 const { pathToFileURL } = require('node:url');
+
+function getVaultPath() {
+  return path.join(app.getPath('userData'), 'session-vault.json');
+}
+
+function readVault() {
+  try {
+    const raw = fs.readFileSync(getVaultPath(), 'utf8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeVault(vault) {
+  try {
+    fs.mkdirSync(path.dirname(getVaultPath()), { recursive: true });
+    fs.writeFileSync(getVaultPath(), JSON.stringify(vault), { mode: 0o600 });
+  } catch {}
+}
+
+ipcMain.handle('wl-secure-get', (_evt, key) => {
+  if (typeof key !== 'string' || !key) return null;
+  const vault = readVault();
+  const entry = vault[key];
+  if (!entry) return null;
+  if (entry.enc && safeStorage.isEncryptionAvailable()) {
+    try {
+      return safeStorage.decryptString(Buffer.from(entry.enc, 'base64'));
+    } catch {
+      return null;
+    }
+  }
+  return typeof entry.plain === 'string' ? entry.plain : null;
+});
+
+ipcMain.handle('wl-secure-set', (_evt, key, value) => {
+  if (typeof key !== 'string' || !key || typeof value !== 'string') return;
+  const vault = readVault();
+  if (safeStorage.isEncryptionAvailable()) {
+    vault[key] = { enc: safeStorage.encryptString(value).toString('base64') };
+  } else {
+    vault[key] = { plain: value };
+  }
+  writeVault(vault);
+});
+
+ipcMain.handle('wl-secure-remove', (_evt, key) => {
+  if (typeof key !== 'string' || !key) return;
+  const vault = readVault();
+  delete vault[key];
+  writeVault(vault);
+});
 
 const localExport = path.join(__dirname, '..', 'frontend', 'out');
 const localAppUrl = 'wavelength://app/';

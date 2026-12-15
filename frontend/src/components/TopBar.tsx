@@ -23,6 +23,7 @@ import PlaylistRow from './PlaylistRow';
 import { findPlaylists, localTracks, rankSongs, PlaylistSummary, searchPublicPlaylists } from '../lib/playlistCatalog';
 import ThemeToggle from './ThemeToggle';
 import UserProfileModal from './UserProfileModal';
+import { CloudSyncState, getCloudSyncState, subscribeCloudSync } from '../lib/cloudLibrary';
 
 interface TopBarProps {
   showSearch?: boolean;
@@ -44,6 +45,11 @@ export default function TopBar({
   const toggleDynamicIsland = usePlayerStore(state => state.toggleDynamicIsland);
 
   const [query, setQuery] = useState(externalQuery || '');
+  const [cloudSync, setCloudSync] = useState<CloudSyncState>(() => getCloudSyncState());
+
+  useEffect(() => {
+    return subscribeCloudSync(setCloudSync);
+  }, []);
   const [suggestions, setSuggestions] = useState<UnifiedTrack[]>([]);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [publicMatches,setPublicMatches] = useState<PlaylistSummary[]>([]);
@@ -355,8 +361,16 @@ export default function TopBar({
               onClick={() => useAuthStore.getState().setIsProfileModalOpen(true)}
               className="hidden lg:flex flex-col text-left cursor-pointer"
             >
-              <span className="text-xs font-bold text-white leading-tight max-w-[120px] truncate">{user.displayName}</span>
-              <span className="text-[10px] text-spotify-green font-mono">Profile &amp; Stats</span>
+              <span className="text-xs font-bold text-white leading-tight max-w-[120px] truncate">
+                @{user.username || user.displayName}
+              </span>
+              <span className="text-[10px] text-spotify-green font-mono">
+                {cloudSync.status === 'error' || cloudSync.status === 'offline'
+                  ? 'Sync Issue'
+                  : cloudSync.status === 'syncing'
+                    ? 'Syncing...'
+                    : 'Cloud Synced'}
+              </span>
             </button>
           </div>
         ) : (

@@ -29,6 +29,7 @@ class NativeBridge {
       EventChannel('fm.wavelength.app/deep_links');
   static const EventChannel _audioDeviceChannel =
       EventChannel('fm.wavelength.app/audio_devices');
+  static final Map<String, String> _memorySecureVault = <String, String>{};
 
   static Stream<String> get deepLinkStream {
     if (!Platform.isAndroid) return const Stream.empty();
@@ -307,5 +308,57 @@ class NativeBridge {
     try {
       await _channel.invokeMethod<bool>('openBatteryOptimizationSettings');
     } catch (_) {}
+  }
+
+  static Future<bool> setKeepScreenOn(bool enabled) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>(
+            'setKeepScreenOn',
+            {'enabled': enabled},
+          ) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> secureWrite(String key, String value) async {
+    if (!Platform.isAndroid) {
+      _memorySecureVault[key] = value;
+      return true;
+    }
+    try {
+      return await _channel.invokeMethod<bool>(
+            'secureWrite',
+            {'key': key, 'value': value},
+          ) ??
+          false;
+    } catch (_) {
+      _memorySecureVault[key] = value;
+      return false;
+    }
+  }
+
+  static Future<String?> secureRead(String key) async {
+    if (!Platform.isAndroid) {
+      return _memorySecureVault[key];
+    }
+    try {
+      return await _channel.invokeMethod<String>('secureRead', {'key': key});
+    } catch (_) {
+      return _memorySecureVault[key];
+    }
+  }
+
+  static Future<bool> secureDelete(String key) async {
+    _memorySecureVault.remove(key);
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _channel.invokeMethod<bool>('secureDelete', {'key': key}) ??
+          false;
+    } catch (_) {
+      return false;
+    }
   }
 }

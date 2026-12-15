@@ -9,22 +9,37 @@ import {
   ArrowDownToLine,
   ArrowUpDown,
   ChevronRight,
+  Cloud,
+  CloudOff,
   Disc3,
   Download,
   Grid,
   Heart,
+  Loader2,
   Music,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import {
+  CloudSyncState,
+  dismissLocalImportOffer,
+  fetchCloudLibrary,
+  flushCloudOutbox,
+  getCloudSyncState,
+  importGuestLibraryToCloud,
+  subscribeCloudSync,
+} from '../../lib/cloudLibrary';
 import { getOfflineTracks } from '../../lib/offlineStorage';
 import { searchOfficialMusic } from '../../lib/officialMusic';
 import { deleteUserPlaylist, getLikedTracks, getUserPlaylists, UserPlaylist } from '../../lib/userPlaylists';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 
 const CURATED_ALBUMS = [
@@ -134,8 +149,16 @@ export default function LibraryPage() {
   const [searchFilter, setSearchFilter] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
+  const [cloudSync, setCloudSync] = useState<CloudSyncState>(() => getCloudSyncState());
+  const [importingLocal, setImportingLocal] = useState(false);
+  const [importErr, setImportErr] = useState('');
 
   const { setIsCreateSheetOpen, setIsSpotifyImportOpen, setTrack } = usePlayerStore();
+  const { user, isAuthenticated } = useAuthStore();
+
+  useEffect(() => {
+    return subscribeCloudSync(setCloudSync);
+  }, []);
 
   useEffect(() => {
     setUserPlaylists(getUserPlaylists());
@@ -152,7 +175,7 @@ export default function LibraryPage() {
       window.removeEventListener('wavelength_playlists_updated', handleUpdate);
       window.removeEventListener('wavelength_liked_tracks_updated', handleUpdate);
     };
-  }, []);
+  }, [user?.id]);
 
   const handlePlayQuery = async (key: string, queryText: string) => {
     try {
@@ -185,7 +208,7 @@ export default function LibraryPage() {
       <div className="flex items-center justify-between mb-4 pt-1">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-full overflow-hidden bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-xs font-bold shadow-md">
-            W
+            {isAuthenticated && user ? (user.username || user.displayName).charAt(0).toUpperCase() : 'W'}
           </div>
           <h1 className="text-2xl md:text-3xl font-black text-white tracking-tight">Your Library</h1>
         </div>
@@ -231,6 +254,140 @@ export default function LibraryPage() {
           </button>
         </div>
       </div>
+
+      {/* Account & Cloud Sync Banner */}
+      {isAuthenticated && user ? (
+        <div className="flex flex-col gap-3 mb-4">
+          <div
+            className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+              cloudSync.status === 'error' || cloudSync.status === 'offline'
+                ? 'bg-amber-950/50 border-amber-500/40'
+                : 'bg-white/5 border-white/10'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              {cloudSync.status === 'error' || cloudSync.status === 'offline' ? (
+                <CloudOff className="w-4 h-4 text-amber-400 shrink-0" />
+              ) : (
+                <Cloud className="w-4 h-4 text-spotify-green shrink-0" />
+              )}
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs font-bold text-white">
+                  @{user.username} ·{' '}
+                  {cloudSync.status === 'syncing'
+                    ? 'Syncing library...'
+                    : cloudSync.status === 'offline'
+                      ? `Offline (${cloudSync.pendingCount} pending)`
+                      : cloudSync.status === 'error'
+                        ? 'Save failed — tap Retry Sync'
+                        : cloudSync.pendingCount > 0
+                          ? `Saving ${cloudSync.pendingCount} change(s)...`
+                          : 'Private Cloud Library Synced'}
+                </span>
+                {cloudSync.error && (
+                  <span className="text-[11px] text-amber-200">{cloudSync.error}</span>
+                )}
+              </div>
+            </div>
+            {(cloudSync.status === 'error' ||
+              cloudSync.status === 'offline' ||
+              cloudSync.pendingCount > 0) && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (cloudSync.pendingCount > 0) {
+                    await flushCloudOutbox(user.id);
+                  } else {
+                    await fetchCloudLibrary(user.id);
+                  }
+                }}
+                disabled={cloudSync.status === 'syncing'}
+                className="px-3 py-1.5 rounded-full bg-white text-black text-xs font-bold flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${cloudSync.status === 'syncing' ? 'animate-spin' : ''}`}
+                />
+                <span>Retry Sync</span>
+              </button>
+            )}
+          </div>
+
+          {cloudSync.pendingLocalImport && (
+            <div className="rounded-2xl bg-spotify-green/10 border border-spotify-green/40 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <UploadCloud className="w-5 h-5 text-spotify-green shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-bold text-white">
+                    Import device library into @{user.username}
+                  </p>
+                  <p className="text-[11px] text-[#b3b3b3]">
+                    Found {cloudSync.pendingLocalImport.likesCount} liked song(s) and{' '}
+                    {cloudSync.pendingLocalImport.playlistsCount} local playlist(s). Safe to retry; existing cloud tracks stay preserved.
+                  </p>
+                  {importErr && <p className="text-[11px] text-red-300 mt-1">{importErr}</p>}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={importingLocal}
+                  onClick={async () => {
+                    setImportErr('');
+                    setImportingLocal(true);
+                    const res = await importGuestLibraryToCloud(user.id);
+                    setImportingLocal(false);
+                    if (res.success) {
+                      notify(
+                        `Imported ${res.importedLikes} likes and ${res.importedPlaylists} playlists.`,
+                      );
+                    } else {
+                      setImportErr(
+                        res.message || 'Import interrupted. Local and cloud libraries kept safe.',
+                      );
+                    }
+                  }}
+                  className="px-4 py-1.5 rounded-full bg-spotify-green text-black text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {importingLocal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                  <span>
+                    {importingLocal ? 'Importing...' : importErr ? 'Retry Import' : 'Import Local Library'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dismissLocalImportOffer(user.id)}
+                  className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs text-white"
+                >
+                  Skip
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-[#181818] border border-white/10 p-3.5 mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-white">Device-only Library</p>
+            <p className="text-[11px] text-[#b3b3b3]">
+              Sign in with your account to back up liked songs and ordered playlists to the cloud.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/login"
+              className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-bold"
+            >
+              Log in
+            </Link>
+            <Link
+              href="/register"
+              className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold"
+            >
+              Sign up
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Filter Pills */}
       <div className="flex items-center gap-2 mb-4 overflow-x-auto no-scrollbar">

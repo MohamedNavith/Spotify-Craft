@@ -36,6 +36,11 @@ enum VerciStyle {
   constellation('Constellation', 'Zigzag Star Map'),
   canvas('Video Canvas', '25s Climax & Lyrics'),
   spicetify('Spicetify Studio', 'Fluid Aurora Lyrics'),
+  conversations('Conversations', 'iMessage Lyric & Card Thread'),
+  nativeDesign('Native Design', 'Isolated OS Motion Cards'),
+  nativeMoney('Native Design • Money', 'Wallet Pay & Cash Cards'),
+  nativeMap('Native Design • Map', 'Live Route & Pin Cards'),
+  nativeNotifications('Native Design • Alerts', 'Lock & Reaction Cards'),
   kinetic('Kinetic Pop', 'Lockscreen Clock & Badges'),
   fisheye('Fisheye Focus', 'Magnified Karaoke Roll'),
   minimal('Minimalist HUD', 'Clean OLED Lyric Card');
@@ -285,19 +290,40 @@ class WavelengthTrack {
         'qualityDetails': qualityDetails?.toJson(),
       };
 
+  /// Cross-client payload compatible with both Flutter and Web UnifiedTrack.
+  Map<String, dynamic> toCloudJson() {
+    final sep = id.indexOf(':');
+    final provider = sep > 0 ? id.substring(0, sep) : source;
+    final providerTrackId = sep > 0 ? id.substring(sep + 1) : id;
+    return {
+      ...toJson(),
+      'provider': provider,
+      'providerTrackId': providerTrackId,
+      'artistName': artist,
+      'albumName': album,
+      'streamUrl': audioUrl,
+      'duration': (durationMs / 1000).round(),
+      'streamFormat': qualityDetails?.codec.toLowerCase() ?? 'aac',
+      'license': '',
+      'explicit': false,
+    };
+  }
+
   factory WavelengthTrack.fromJson(Map<String, dynamic> json) {
     final qMap = json['qualityDetails'];
+    final durationMsRaw = (json['durationMs'] as num?)?.toInt();
+    final durationSecRaw = (json['duration'] as num?)?.toInt();
     return WavelengthTrack(
       id: json['id']?.toString() ?? '',
       title: json['title']?.toString() ?? 'Unknown Track',
-      artist: json['artist']?.toString() ?? 'Unknown Artist',
+      artist: (json['artist'] ?? json['artistName'])?.toString() ?? 'Unknown Artist',
       artistId: json['artistId']?.toString(),
-      album: json['album']?.toString() ?? 'Single',
+      album: (json['album'] ?? json['albumName'] ?? json['albumTitle'])?.toString() ?? 'Single',
       albumId: json['albumId']?.toString(),
       artworkUrl: json['artworkUrl']?.toString() ?? '',
-      audioUrl: json['audioUrl']?.toString() ?? '',
-      durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
-      source: json['source']?.toString() ?? 'curated',
+      audioUrl: (json['audioUrl'] ?? json['streamUrl'])?.toString() ?? '',
+      durationMs: durationMsRaw ?? ((durationSecRaw ?? 0) * 1000),
+      source: (json['source'] ?? json['provider'])?.toString() ?? 'curated',
       isrc: json['isrc']?.toString(),
       releaseYear: json['releaseYear']?.toString(),
       genre: json['genre']?.toString(),

@@ -12,6 +12,16 @@ import { AudioStreamDetails, StreamingQuality, UnifiedPlayback, UnifiedTrack } f
 
 export type RepeatMode = 'off' | 'all' | 'one';
 export type PlaybackMode = 'full' | 'preview';
+export type VerciStyle =
+  | 'constellation'
+  | 'conversations'
+  | 'native'
+  | 'spicetify'
+  | 'kinetic'
+  | 'canvas'
+  | 'fisheye'
+  | 'minimal';
+export type NativeDesignVariant = 'mixed' | 'money' | 'map' | 'notifications';
 
 interface PlayerState {
   currentTrack: UnifiedTrack | null;
@@ -44,7 +54,9 @@ interface PlayerState {
   sleepTimerEndTime: number | null; // epoch timestamp ms when timer expires
   isDiscordModalOpen: boolean;
   isVerciOpen: boolean;
-  verciStyle: 'constellation' | 'spicetify' | 'kinetic' | 'canvas' | 'fisheye' | 'minimal';
+  verciStyle: VerciStyle;
+  verciNativeVariant: NativeDesignVariant;
+  verciLockscreenOverlay: boolean;
   isLumnGlowEnabled: boolean;
   isDynamicIslandVisible: boolean;
   isCanvasModeEnabled: boolean;
@@ -94,7 +106,9 @@ interface PlayerState {
   setSleepTimer: (minutes: number | null) => void;
   setIsDiscordModalOpen: (open: boolean) => void;
   setIsVerciOpen: (open: boolean) => void;
-  setVerciStyle: (style: 'constellation' | 'spicetify' | 'kinetic' | 'canvas' | 'fisheye' | 'minimal') => void;
+  setVerciStyle: (style: VerciStyle) => void;
+  setVerciNativeVariant: (variant: NativeDesignVariant) => void;
+  setVerciLockscreenOverlay: (enabled: boolean) => void;
   toggleLumnGlow: () => void;
   toggleDynamicIsland: () => void;
   setIsDynamicIslandVisible: (visible: boolean) => void;
@@ -202,6 +216,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   isDiscordModalOpen: false,
   isVerciOpen: false,
   verciStyle: 'constellation',
+  verciNativeVariant: 'mixed',
+  verciLockscreenOverlay: true,
   isLumnGlowEnabled: true,
   isDynamicIslandVisible: typeof window !== 'undefined' ? localStorage.getItem('wavelength_island_visible') !== 'false' : true,
   isCanvasModeEnabled: typeof window !== 'undefined' ? localStorage.getItem('wavelength_canvas_enabled') !== 'false' : true,
@@ -537,6 +553,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   setIsNowPlayingViewOpen: (open) => set({ isNowPlayingViewOpen: open }),
   setIsVerciOpen: (open) => set({ isVerciOpen: open }),
   setVerciStyle: (style) => set({ verciStyle: style }),
+  setVerciNativeVariant: (variant) => set({ verciNativeVariant: variant }),
+  setVerciLockscreenOverlay: (enabled) => set({ verciLockscreenOverlay: enabled }),
   toggleLumnGlow: () => set((state) => ({ isLumnGlowEnabled: !state.isLumnGlowEnabled })),
   toggleDynamicIsland: () =>
     set((state) => {
@@ -649,3 +667,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set({ tabHistory: nextHist });
   },
 }));
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('wavelength_liked_tracks_updated', () => {
+    usePlayerStore.setState({
+      likedTrackIds: new Set(getLikedTracks().map((t) => t.id)),
+    });
+  });
+}

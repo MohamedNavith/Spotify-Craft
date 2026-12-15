@@ -2,14 +2,29 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ListMusic, Pause, Play, Plus, Minus } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ListMusic,
+  Minus,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { PlaylistSummary, localPlaylists, loadPublicPlaylist } from '../../lib/playlistCatalog';
 import {
-  createCustomUserPlaylist,
   addTrackToExistingPlaylist,
+  createCustomUserPlaylist,
+  deleteUserPlaylist,
   getUserPlaylists,
-  saveUserPlaylist,
+  removeTrackFromExistingPlaylist,
+  renameUserPlaylist,
+  reorderUserPlaylistTracks,
 } from '../../lib/userPlaylists';
 import { useSongSearch } from '../../lib/useSongSearch';
 import { usePlayerStore } from '../../stores/usePlayerStore';
@@ -23,12 +38,18 @@ function Collection({ id }: { id: string }) {
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [descDraft, setDescDraft] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
   const result = useSongSearch(query, 8);
   const setTrack = usePlayerStore((s) => s.setTrack);
   const queue = usePlayerStore((state) => state.queue);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const togglePlay = usePlayerStore((state) => state.togglePlay);
+
   useEffect(() => {
     const abort = new AbortController();
     const refresh = () => setList(localPlaylists().find((p) => p.id === id));
@@ -69,6 +90,7 @@ function Collection({ id }: { id: string }) {
         <Link href="/library">Back to library</Link>
       </div>
     );
+
   const tracks = list.tracks || [];
   const activeQueue =
     !!currentTrack &&
@@ -76,6 +98,18 @@ function Collection({ id }: { id: string }) {
     tracks.every((track, index) => track.id === queue[index].id);
   const playingList = activeQueue && isPlaying;
   const editable = getUserPlaylists().some((p) => p.id === id);
+
+  const handleRenameSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const updated = renameUserPlaylist(id, titleDraft, descDraft);
+    if (updated) {
+      setRenaming(false);
+      notify(`Renamed playlist to "${updated.title}"`);
+    } else {
+      notify('Enter a valid playlist name.');
+    }
+  };
+
   return (
     <>
       <Link href="/library" className="text-sm text-spotify-subtext">
@@ -94,22 +128,118 @@ function Collection({ id }: { id: string }) {
             />
           )}
         </div>
-        <div className="min-w-0 grid gap-2">
+        <div className="min-w-0 grid gap-2 flex-1">
           <span className="text-xs font-bold uppercase tracking-widest text-spotify-subtext">
-            Playlist
+            {id === 'liked' ? 'Private Collection' : 'Playlist'}
           </span>
-          <h1 className="wl-heading break-words font-bold">{list.title}</h1>
-          <p className="text-sm text-spotify-subtext">
-            {list.description} · {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
-          </p>
-          <button
-            disabled={!tracks.length}
-            onClick={() => (activeQueue ? togglePlay() : setTrack(tracks[0], tracks))}
-            className="mt-2 flex w-fit items-center gap-2 rounded-full bg-spotify-green px-5 py-2 text-sm font-bold text-black disabled:opacity-50"
-          >
-            {playingList ? <Pause size={16} /> : <Play size={16} />}
-            {playingList ? 'Pause playlist' : 'Play playlist'}
-          </button>
+
+          {renaming ? (
+            <form onSubmit={handleRenameSubmit} className="grid gap-2 max-w-md">
+              <input
+                type="text"
+                aria-label="Playlist name"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                required
+                className="bg-white/10 border border-white/20 rounded-xl px-3 py-1.5 text-lg font-bold text-white outline-none focus:border-spotify-green"
+                autoFocus
+              />
+              <input
+                type="text"
+                aria-label="Playlist description"
+                value={descDraft}
+                onChange={(e) => setDescDraft(e.target.value)}
+                placeholder="Optional description"
+                className="bg-white/5 border border-white/10 rounded-xl px-3 py-1 text-xs text-white outline-none focus:border-spotify-green"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  className="flex items-center gap-1 rounded-full bg-spotify-green px-3.5 py-1 text-xs font-bold text-black"
+                >
+                  <Check size={14} /> Save name
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRenaming(false)}
+                  className="flex items-center gap-1 rounded-full bg-white/10 px-3 py-1 text-xs text-white"
+                >
+                  <X size={14} /> Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="wl-heading break-words font-bold">{list.title}</h1>
+                {editable && (
+                  <button
+                    type="button"
+                    aria-label="Rename playlist"
+                    onClick={() => {
+                      setTitleDraft(list.title);
+                      setDescDraft(list.description || '');
+                      setRenaming(true);
+                    }}
+                    className="p-1.5 rounded-full hover:bg-white/10 text-spotify-subtext hover:text-white transition-colors"
+                    title="Rename playlist"
+                  >
+                    <Pencil size={15} />
+                  </button>
+                )}
+              </div>
+              <p className="text-sm text-spotify-subtext">
+                {list.description} · {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
+              </p>
+            </>
+          )}
+
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              disabled={!tracks.length}
+              onClick={() => (activeQueue ? togglePlay() : setTrack(tracks[0], tracks))}
+              className="flex w-fit items-center gap-2 rounded-full bg-spotify-green px-5 py-2 text-sm font-bold text-black disabled:opacity-50"
+            >
+              {playingList ? <Pause size={16} /> : <Play size={16} />}
+              {playingList ? 'Pause playlist' : 'Play playlist'}
+            </button>
+
+            {editable && !confirmDelete && (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                aria-label="Delete playlist"
+                className="flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-red-600/80 px-4 py-2 text-xs font-bold text-white transition-colors"
+              >
+                <Trash2 size={14} /> Delete playlist
+              </button>
+            )}
+
+            {editable && confirmDelete && (
+              <div className="flex items-center gap-1.5 bg-red-950/70 border border-red-500/40 rounded-full px-3 py-1">
+                <span className="text-xs text-red-200 font-semibold">Delete?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteUserPlaylist(id);
+                    notify(`Deleted "${list.title}"`);
+                    router.push('/library');
+                  }}
+                  className="px-2.5 py-1 rounded-full bg-red-600 text-white text-xs font-bold"
+                >
+                  Confirm delete
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="px-2 py-1 rounded-full text-xs text-white/80 hover:text-white"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+
           {!editable && id !== 'liked' && (
             <button
               className="w-fit text-sm text-spotify-green"
@@ -158,24 +288,43 @@ function Collection({ id }: { id: string }) {
               </span>
             </button>
             {editable && (
-              <button
-                className="wl-icon-button"
-                aria-label={'Remove ' + track.title}
-                onClick={() => {
-                  const current = getUserPlaylists().find((p) => p.id === id);
-                  if (current) {
-                    const remaining = current.tracks.filter((t) => t.id !== track.id);
-                    const saved = saveUserPlaylist({
-                      ...current,
-                      tracks: remaining,
-                      coverArt: remaining[0]?.artworkUrl || undefined,
-                    });
-                    notify(saved.length ? 'Track removed' : 'Could not save this change');
-                  }
-                }}
-              >
-                <Minus size={16} />
-              </button>
+              <div className="flex items-center gap-0.5 pr-1">
+                <button
+                  type="button"
+                  disabled={index === 0}
+                  className="wl-icon-button disabled:opacity-30"
+                  aria-label={'Move up ' + track.title}
+                  title="Move up"
+                  onClick={() => {
+                    reorderUserPlaylistTracks(id, index, index - 1);
+                  }}
+                >
+                  <ArrowUp size={15} />
+                </button>
+                <button
+                  type="button"
+                  disabled={index === tracks.length - 1}
+                  className="wl-icon-button disabled:opacity-30"
+                  aria-label={'Move down ' + track.title}
+                  title="Move down"
+                  onClick={() => {
+                    reorderUserPlaylistTracks(id, index, index + 1);
+                  }}
+                >
+                  <ArrowDown size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="wl-icon-button"
+                  aria-label={'Remove ' + track.title}
+                  onClick={() => {
+                    const updated = removeTrackFromExistingPlaylist(id, track.id);
+                    notify(updated ? 'Track removed' : 'Could not save this change');
+                  }}
+                >
+                  <Minus size={16} />
+                </button>
+              </div>
             )}
           </li>
         ))}

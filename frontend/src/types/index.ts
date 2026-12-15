@@ -103,6 +103,7 @@ export interface UnifiedSearchResult {
 export interface UserProfile {
   id: string;
   email: string;
+  username: string;
   displayName: string;
   avatarUrl?: string | null;
   isPremium: boolean;

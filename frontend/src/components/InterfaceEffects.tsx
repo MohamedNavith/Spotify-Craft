@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { flushCloudOutbox } from '../lib/cloudLibrary';
+import { useAuthStore } from '../stores/useAuthStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 
 export function notify(message: string) {
@@ -10,6 +12,16 @@ export function notify(message: string) {
 export default function InterfaceEffects() {
   const artwork = usePlayerStore((state) => state.currentTrack?.artworkUrl);
   const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    void useAuthStore.getState().initialize();
+    const onOnline = () => {
+      const uid = useAuthStore.getState().user?.id;
+      if (uid) void flushCloudOutbox(uid);
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, []);
 
   useEffect(() => {
     const main = document.getElementById('main-content');

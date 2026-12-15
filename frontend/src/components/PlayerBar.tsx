@@ -77,6 +77,8 @@ export default function PlayerBar() {
     setIsSpotifyImportOpen,
     isVerciOpen,
     setIsVerciOpen,
+    verciStyle,
+    setVerciStyle,
     isCanvasModeEnabled,
     toggleCanvasMode,
     audioStreamDetails,
@@ -478,7 +480,39 @@ export default function PlayerBar() {
             )}
           </button>
 
-          {/* Verci & Lumn Cosmic Mode Button */}
+          {/* Verci & Lumn Cosmic Mode + Quick Modes */}
+          <button
+            type="button"
+            onClick={() => {
+              setVerciStyle('conversations');
+              setIsVerciOpen(true);
+            }}
+            title="Verci Conversations (Synced Chat & Native Cards)"
+            className={`px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border transition-colors ${
+              isVerciOpen && verciStyle === 'conversations'
+                ? 'bg-[#0A84FF]/20 text-[#38bdf8] border-[#0A84FF]/40'
+                : 'border-white/10 text-white/65 hover:text-white hover:border-white/30'
+            }`}
+          >
+            Chat
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setVerciStyle('native');
+              setIsVerciOpen(true);
+            }}
+            title="Verci Native Design Cards & Rim Glow"
+            className={`px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border transition-colors ${
+              isVerciOpen && verciStyle === 'native'
+                ? 'bg-spotify-green/20 text-spotify-green border-spotify-green/40'
+                : 'border-white/10 text-white/65 hover:text-white hover:border-white/30'
+            }`}
+          >
+            Cards
+          </button>
+
           <button
             onClick={() => setIsVerciOpen(!isVerciOpen)}
             title="Verci & Lumn Cosmic Mode (Constellation Lyrics & Ambient Glow)"

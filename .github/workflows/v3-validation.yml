@@ -1,7 +1,7 @@
-name: Wavelength v3 validation
+name: Wavelength release validation
 on:
   push:
-    branches: ['upgrade/v3.0']
+    branches: ['upgrade/v3.0', 'release/v4.0.0']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -28,11 +28,14 @@ jobs:
         working-directory: mobile_flutter
       - run: flutter test
         working-directory: mobile_flutter
-      - run: flutter build apk --release --build-name=3.0.0 --build-number=10
+      - run: flutter build apk --release --dart-define=SUPABASE_URL="${SUPABASE_URL}" --dart-define=SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY}"
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
         working-directory: mobile_flutter
       - uses: actions/upload-artifact@v4
         with:
-          name: v3-android-validation
+          name: android-validation
           path: mobile_flutter/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
   windows:
@@ -48,7 +51,7 @@ jobs:
         working-directory: desktop
       - uses: actions/upload-artifact@v4
         with:
-          name: v3-windows-validation
+          name: windows-validation
           path: desktop/dist/*.exe
           if-no-files-found: error
   website:
@@ -83,6 +86,8 @@ jobs:
           NEXT_EXPORT: 'true'
           NEXT_PUBLIC_BASE_PATH: '/Spotify-Craft'
           NEXT_PUBLIC_JAMENDO_CLIENT_ID: ${{ vars.JAMENDO_CLIENT_ID }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
         run: npm run build:export
 
       - name: Install browser test dependencies
@@ -107,5 +112,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: v3-browser-qa
+          name: release-browser-qa
           path: qa-artifacts/

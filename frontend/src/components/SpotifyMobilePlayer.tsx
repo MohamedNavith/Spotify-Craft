@@ -575,19 +575,43 @@ export default function SpotifyMobilePlayer({
               </button>
             </div>
 
-            {/* Bottom Quick Row: Device, Share, Verci Cosmic, Queue */}
+            {/* Bottom Quick Row: Verci Modes, Share, Queue */}
             <div className="flex items-center justify-between pt-1 pb-3 text-white/80">
-              <button aria-label="Open visualizer"
-                onClick={() => {
-                  setIsVerciOpen(true);
-                  triggerHaptic(15);
-                }}
-                className="p-2 hover:text-white active:scale-90 flex items-center gap-1.5 text-amber-400"
-                title="Launch Verci & Lumn Cosmic Mode"
-              >
-                <Orbit className="w-5 h-5 animate-spin-slow" />
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">Verci</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button aria-label="Open visualizer"
+                  onClick={() => {
+                    setIsVerciOpen(true);
+                    triggerHaptic(15);
+                  }}
+                  className="p-2 hover:text-white active:scale-90 flex items-center gap-1.5 text-amber-400"
+                  title="Launch Verci & Lumn Cosmic Mode"
+                >
+                  <Orbit className="w-5 h-5 animate-spin-slow" />
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">Verci</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    usePlayerStore.getState().setVerciStyle('conversations');
+                    setIsVerciOpen(true);
+                    triggerHaptic(12);
+                  }}
+                  className="px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-bold text-sky-300 border border-sky-400/30"
+                >
+                  Chat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    usePlayerStore.getState().setVerciStyle('native');
+                    setIsVerciOpen(true);
+                    triggerHaptic(12);
+                  }}
+                  className="px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-bold text-spotify-green border border-spotify-green/30"
+                >
+                  Cards
+                </button>
+              </div>
 
               <button aria-label="Share track"
                 onClick={() => {
