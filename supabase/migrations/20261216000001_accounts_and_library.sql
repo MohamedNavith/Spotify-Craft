@@ -216,7 +216,7 @@ CREATE OR REPLACE FUNCTION public.is_username_available(p_username text)
 RETURNS boolean
 LANGUAGE sql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
   SELECT CASE
     WHEN p_username !~ '^[A-Za-z0-9_]{3,24}$' THEN false
@@ -233,7 +233,7 @@ GRANT EXECUTE ON FUNCTION public.is_username_available(text) TO anon, authentica
 CREATE OR REPLACE FUNCTION public.ensure_profile(p_username text)
 RETURNS public.profiles
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = public
 AS $$
 DECLARE
@@ -274,7 +274,7 @@ CREATE OR REPLACE FUNCTION public.sync_like_mutation(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
@@ -345,7 +345,7 @@ CREATE OR REPLACE FUNCTION public.reorder_playlist_items(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
@@ -412,7 +412,7 @@ CREATE OR REPLACE FUNCTION public.get_aggregate_product_metrics()
 RETURNS jsonb
 LANGUAGE sql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
   SELECT jsonb_build_object(
     'totalUsers', (SELECT count(*) FROM public.profiles),
@@ -437,7 +437,7 @@ CREATE OR REPLACE FUNCTION public.create_playlist_mutation(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
@@ -517,7 +517,7 @@ CREATE OR REPLACE FUNCTION public.rename_playlist_mutation(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
@@ -572,7 +572,7 @@ CREATE OR REPLACE FUNCTION public.delete_playlist_mutation(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
@@ -624,7 +624,7 @@ CREATE OR REPLACE FUNCTION public.add_playlist_track_mutation(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
@@ -702,7 +702,7 @@ CREATE OR REPLACE FUNCTION public.remove_playlist_track_mutation(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
@@ -754,7 +754,7 @@ CREATE OR REPLACE FUNCTION public.get_cloud_library()
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
@@ -811,7 +811,7 @@ CREATE OR REPLACE FUNCTION public.import_local_library(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
@@ -917,3 +917,37 @@ BEGIN
 END;
 $$;
 
+
+-- Explicit grants keep Data API access independent of project defaults.
+REVOKE ALL ON public.profiles, public.playlists, public.playlist_items, public.likes,
+  public.sync_mutations, public.support_access_grants, public.support_access_audit_logs
+  FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.playlists,
+  public.playlist_items, public.likes, public.sync_mutations, public.support_access_grants
+  TO authenticated;
+GRANT SELECT ON public.support_access_audit_logs TO authenticated;
+
+REVOKE EXECUTE ON FUNCTION public.is_username_available(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.is_username_available(text) TO anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.ensure_profile(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ensure_profile(text) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.sync_like_mutation(text, text, text, jsonb, boolean, timestamptz, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sync_like_mutation(text, text, text, jsonb, boolean, timestamptz, text) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.reorder_playlist_items(text, text[], timestamptz, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.reorder_playlist_items(text, text[], timestamptz, text) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.get_aggregate_product_metrics() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_aggregate_product_metrics() TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.create_playlist_mutation(text, text, text, text, jsonb, timestamptz, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_playlist_mutation(text, text, text, text, jsonb, timestamptz, text) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.rename_playlist_mutation(text, text, text, timestamptz, timestamptz, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rename_playlist_mutation(text, text, text, timestamptz, timestamptz, text) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.delete_playlist_mutation(text, timestamptz, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_playlist_mutation(text, timestamptz, text) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.add_playlist_track_mutation(text, text, text, text, jsonb, timestamptz, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.add_playlist_track_mutation(text, text, text, text, jsonb, timestamptz, text) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.remove_playlist_track_mutation(text, text, timestamptz, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.remove_playlist_track_mutation(text, text, timestamptz, text) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.get_cloud_library() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_cloud_library() TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.import_local_library(jsonb, jsonb, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.import_local_library(jsonb, jsonb, text) TO authenticated;

@@ -2,7 +2,7 @@
 // Verifies the caller's JWT, deletes all library rows via cascade, and removes auth.users entry
 // using SUPABASE_SERVICE_ROLE_KEY strictly on the server (never exposed to clients).
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.120.1';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -13,6 +13,10 @@ const corsHeaders = {
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
+  }
+
+  if (req.method !== 'POST' && req.method !== 'DELETE') {
+    return new Response(null, { status: 405, headers: { ...corsHeaders, Allow: 'POST, DELETE, OPTIONS' } });
   }
 
   try {
@@ -34,7 +38,7 @@ Deno.serve(async (req: Request) => {
     const {
       data: { user },
       error: userErr,
-    } = await userClient.auth.getUser();
+    } = await userClient.auth.getUser(authHeader.slice('Bearer '.length));
 
     if (userErr || !user) {
       return new Response(JSON.stringify({ error: 'Invalid or expired session' }), {
