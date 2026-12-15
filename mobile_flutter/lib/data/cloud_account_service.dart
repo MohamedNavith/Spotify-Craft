@@ -200,7 +200,7 @@ class CloudAccountService extends ChangeNotifier {
   Map<String, String> _headers({String? bearer}) => {
         'Content-Type': 'application/json',
         'apikey': _anonKey,
-        'Authorization': 'Bearer ${bearer ?? _anonKey}',
+        if (bearer != null) 'Authorization': 'Bearer $bearer',
       };
 
   Future<({bool valid, bool available, String? message})>
