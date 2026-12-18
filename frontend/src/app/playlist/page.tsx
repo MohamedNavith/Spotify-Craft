@@ -45,6 +45,7 @@ function Collection({ id }: { id: string }) {
 
   const result = useSongSearch(query, 8);
   const setTrack = usePlayerStore((s) => s.setTrack);
+  const queueIndex = usePlayerStore(state => state.queueIndex);
   const queue = usePlayerStore((state) => state.queue);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
@@ -260,24 +261,24 @@ function Collection({ id }: { id: string }) {
       </header>
       <ol>
         {tracks.map((track, index) => (
-          <li key={track.id} className="flex items-center border-b border-spotify-border/40">
+          <li key={`${track.id}-${index}`} className="flex items-center border-b border-spotify-border/40">
             <button
               className="wl-list-row flex-1 text-left"
               onClick={() =>
-                activeQueue && currentTrack?.id === track.id
+                activeQueue && queueIndex === index
                   ? togglePlay()
-                  : setTrack(track, tracks)
+                  : setTrack(track, tracks, index)
               }
               aria-label={
-                (playingList && currentTrack?.id === track.id ? 'Pause ' : 'Play ') + track.title
+                (playingList && queueIndex === index ? 'Pause ' : 'Play ') + track.title
               }
-              aria-current={activeQueue && currentTrack?.id === track.id ? 'true' : undefined}
+              aria-current={activeQueue && queueIndex === index ? 'true' : undefined}
             >
               <span className="w-6 text-xs text-spotify-subtext">{index + 1}</span>
               <span className="min-w-0">
                 <strong
                   className={
-                    activeQueue && currentTrack?.id === track.id
+                    activeQueue && queueIndex === index
                       ? 'block truncate text-spotify-green'
                       : 'block truncate'
                   }

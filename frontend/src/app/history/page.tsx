@@ -17,7 +17,7 @@ export default function HistoryPage() {
     <div className="flex flex-col min-h-full pb-32 md:pb-16 select-none">
       <div className="px-6 md:px-8 py-6 flex flex-col gap-6 max-w-7xl mx-auto w-full">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 pb-6">
+        <div className="flex flex-wrap gap-4 items-center justify-between border-b border-white/10 pb-6">
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-600 to-purple-800 flex items-center justify-center text-white shadow-xl">
               <Clock className="w-7 h-7" />
@@ -58,7 +58,7 @@ export default function HistoryPage() {
 
         {/* History Tracks Grid */}
         {history.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,156px),1fr))] gap-4">
             {history.map((track) => (
               <TrackCard key={track.id} track={track} queue={history} />
             ))}

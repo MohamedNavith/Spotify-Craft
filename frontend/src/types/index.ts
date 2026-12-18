@@ -5,9 +5,10 @@ export type ProviderName =
   | 'archive'
   | 'spotify'
   | 'youtube'
+  | 'local'
   | 'upload';
 
-export type StreamFormat = 'mp3' | 'aac' | 'flac' | 'alac' | 'hls' | 'dash' | 'embed';
+export type StreamFormat = 'wav' | 'local' | 'mp3' | 'aac' | 'flac' | 'alac' | 'hls' | 'dash' | 'embed';
 
 export type StreamingQuality =
   | 'none'

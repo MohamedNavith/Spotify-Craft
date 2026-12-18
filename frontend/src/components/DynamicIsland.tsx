@@ -22,7 +22,8 @@ export default function DynamicIsland() {
     currentTrack,
     isPlaying,
     progress,
-    duration,
+    duration: fullDuration,
+    playbackMode,
     togglePlay,
     nextTrack,
     prevTrack,
@@ -33,6 +34,7 @@ export default function DynamicIsland() {
     setTrack,
     setIsVerciOpen,
     isVerciOpen,
+    isExpandedNowPlaying,
     isDynamicIslandVisible,
     setIsDynamicIslandVisible,
   } = usePlayerStore();
@@ -54,11 +56,12 @@ export default function DynamicIsland() {
   }, [currentTrack?.id]);
 
   // If hidden by user, or in Verci/Cosmic mode, or no track is loaded -> hide completely
-  if (!isDynamicIslandVisible || isVerciOpen || !currentTrack) {
+  if (!isDynamicIslandVisible || isVerciOpen || isExpandedNowPlaying || !currentTrack) {
     return null;
   }
 
   const isLiked = likedTrackIds.has(currentTrack.id);
+  const duration = playbackMode === 'preview' ? Math.min(30, fullDuration) : fullDuration;
   const progressPercent = duration > 0 ? Math.min(100, (progress / duration) * 100) : 0;
 
   const formatTime = (secs: number) => {
@@ -91,17 +94,18 @@ export default function DynamicIsland() {
       style={{
         top: 'max(env(safe-area-inset-top, 0px), 8px)',
       }}
-      className={`fixed left-1/2 -translate-x-1/2 z-[100] select-none transition-all duration-300 ease-out ${
+      className={`wl-island fixed left-1/2 -translate-x-1/2 z-[41] rounded-full select-none transition-all duration-300 ease-out ${
         isPopping ? 'scale-[1.03] shadow-[0_16px_50px_rgba(0,0,0,0.95)]' : 'scale-100 shadow-[0_10px_35px_rgba(0,0,0,0.85)]'
       }`}
     >
       {/* 1. COLLAPSED DEDICATED CAMERA NOTCH PILL */}
       {!isExpanded ? (
         <div
-          onClick={() => setIsExpanded(true)}
+
           className="h-9 px-3 bg-black/90 hover:bg-black/95 backdrop-blur-2xl border border-white/20 hover:border-white/35 rounded-full flex items-center gap-2.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.22),0_12px_40px_rgba(0,0,0,0.85)] active:scale-[0.98] transition-all cursor-pointer group"
           title="Tap to expand Dynamic Island • Swipe up or tap ✕ to hide"
         >
+          <button aria-label="Expand Dynamic Island" className="flex min-w-0 items-center gap-2" onClick={() => setIsExpanded(true)}>
           {/* Mini Album Cover / Spinning Vinyl */}
           <div className="w-5 h-5 rounded-full overflow-hidden bg-black shrink-0 border border-white/20 shadow-sm pointer-events-none">
             {currentTrack.artworkUrl ? (
@@ -141,6 +145,7 @@ export default function DynamicIsland() {
             {currentTrack.title}
           </span>
 
+          </button>
           {/* Play/Pause Button */}
           <button
             onClick={(e) => {
@@ -148,7 +153,7 @@ export default function DynamicIsland() {
               togglePlay();
             }}
             title={isPlaying ? 'Pause' : 'Play'}
-            className="w-5 h-5 rounded-full bg-white hover:bg-spotify-green text-black flex items-center justify-center shrink-0 shadow-md active:scale-90 transition-all cursor-pointer"
+            className="w-6 h-6 rounded-full bg-white hover:bg-spotify-green text-black flex items-center justify-center shrink-0 shadow-md active:scale-90 transition-all cursor-pointer"
           >
             {isPlaying ? (
               <Pause className="w-2.5 h-2.5 fill-black" />
@@ -164,14 +169,14 @@ export default function DynamicIsland() {
               setIsDynamicIslandVisible(false);
             }}
             title="Hide Dynamic Island (Clean Screen)"
-            className="p-1 rounded-full text-white/40 hover:text-white hover:bg-white/10 active:scale-80 transition-all"
+            className="p-1 rounded-full text-white/80 hover:text-white hover:bg-white/10 active:scale-80 transition-all"
           >
             <X className="w-3 h-3" />
           </button>
         </div>
       ) : (
         /* 2. EXPANDED CAMERA DYNAMIC ISLAND CARD */
-        <div className="w-[94vw] max-w-[360px] bg-black/95 border border-white/20 rounded-3xl p-4 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.22),0_25px_60px_rgba(0,0,0,0.95)] backdrop-blur-3xl animate-in fade-in zoom-in-95 duration-200 text-white cursor-default">
+        <div className="max-h-[90dvh] overflow-y-auto w-[94vw] max-w-[360px] bg-black/95 border border-white/20 rounded-3xl p-4 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.22),0_25px_60px_rgba(0,0,0,0.95)] backdrop-blur-3xl animate-in fade-in zoom-in-95 duration-200 text-white cursor-default">
           {/* Top Row: Cover + Info + Controls */}
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -229,7 +234,7 @@ export default function DynamicIsland() {
                 />
               </div>
               <input
-                type="range"
+                type="range" aria-label="Island playback position"
                 min={0}
                 max={duration > 0 ? duration : 180}
                 step={0.1}

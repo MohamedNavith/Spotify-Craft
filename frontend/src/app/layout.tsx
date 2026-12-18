@@ -57,7 +57,7 @@ export default function RootLayout({
         <TopBar />
 
         {/* Main 3-Column Bento Shell */}
-        <div className="flex-1 flex overflow-hidden min-h-0 px-2 pb-2 gap-2">
+        <div className="relative flex-1 flex overflow-hidden min-h-0 px-2 pb-2 gap-2">
           {/* Left Navigation Sidebar ("Your Library") */}
           <Sidebar />
 

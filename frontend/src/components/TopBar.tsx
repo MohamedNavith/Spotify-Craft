@@ -115,7 +115,7 @@ export default function TopBar({
 
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey ||
+      if (event.key !== '/' || document.querySelector('dialog[open]') || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey ||
           (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]'))) return;
       event.preventDefault();
       const input = document.getElementById('catalog-query') || dropdownRef.current?.querySelector('input');
@@ -190,7 +190,10 @@ export default function TopBar({
               if (query.trim()) setIsDropdownOpen(true);
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') setIsDropdownOpen(false);
+              if (e.key === 'Escape' && isDropdownOpen) {
+                e.preventDefault();
+                setIsDropdownOpen(false);
+              }
               if (e.key === 'Enter' && query.trim()) {
                 setIsDropdownOpen(false);
                 router.push(`/search?q=${encodeURIComponent(query.trim())}`);
@@ -295,7 +298,7 @@ export default function TopBar({
       </div>
 
       {/* Right: Quick Action Pills & Profile */}
-      <div className="flex items-center gap-3 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {/* Sync Spotify Pill */}
         <button
           onClick={() => setIsSpotifyImportOpen(true)}

@@ -1,112 +1,65 @@
 'use client';
 
-import { ListMusic, Play, Trash2, X } from 'lucide-react';
+import { ListMusic, Music, Play, X } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
+import type { UnifiedTrack } from '../types';
+import PlayerDialog from './PlayerDialog';
 
-interface QueueDrawerProps {
-  isOpen: boolean;
-  onClose: () => void;
+function QueueTrack({ track }: { track: UnifiedTrack }) {
+  return (
+    <>
+      <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded bg-spotify-elevated">
+        {track.artworkUrl
+          ? <img src={track.artworkUrl} alt="" className="size-full object-cover" />
+          : <Music size={18} aria-hidden />}
+      </span>
+      <span className="grid min-w-0 gap-1">
+        <span className="truncate text-sm font-bold">{track.title}</span>
+        <span className="truncate text-xs text-spotify-subtext">{track.artistName}</span>
+      </span>
+    </>
+  );
 }
 
-export default function QueueDrawer({ isOpen, onClose }: QueueDrawerProps) {
+export default function QueueDrawer({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const { currentTrack, queue, queueIndex, setTrack } = usePlayerStore();
-
   if (!isOpen) return null;
 
-  const nextTracks = queue.slice(queueIndex + 1);
-
+  const start = queueIndex + 1;
+  const upcoming = queue.slice(start);
   return (
-    <aside className="fixed top-0 right-0 bottom-24 w-80 md:w-96 bg-spotify-card/95 backdrop-blur-xl border-l border-spotify-border z-40 flex flex-col p-6 shadow-2xl animate-fade-in select-none">
-      <div className="flex items-center justify-between pb-4 border-b border-spotify-border">
-        <div className="flex items-center gap-2 text-white font-bold text-lg">
-          <ListMusic className="w-5 h-5 text-spotify-green" />
-          <span>Play Queue</span>
-        </div>
-        <button
-          onClick={onClose}
-          className="text-spotify-subtext hover:text-white p-1 rounded-full hover:bg-spotify-hover transition-colors"
-        >
-          <X className="w-5 h-5" />
-        </button>
-      </div>
-
-      <div className="flex-1 overflow-y-auto custom-scrollbar flex flex-col gap-6 py-4">
-        {/* Now Playing */}
-        {currentTrack && (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-xs font-bold text-spotify-subtext uppercase tracking-wider">
-              Now Playing
-            </h3>
-            <div className="flex items-center gap-3 p-2 rounded-md bg-spotify-elevated shadow">
-              <div className="w-12 h-12 rounded overflow-hidden bg-spotify-card shrink-0">
-                {currentTrack.artworkUrl && (
-                  <img
-                    src={currentTrack.artworkUrl}
-                    alt={currentTrack.title}
-                    className="w-full h-full object-cover"
-                  />
-                )}
+    <PlayerDialog label="Play Queue" onClose={onClose} className="justify-end">
+      <section className="flex w-full max-w-sm flex-col bg-spotify-base px-5 pt-[max(20px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))] shadow-2xl">
+        <header className="flex items-center justify-between border-b border-spotify-border pb-3">
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            <ListMusic className="text-spotify-green" size={20} /> Play Queue
+          </h2>
+          <button onClick={onClose} aria-label="Close queue" className="wl-icon-button"><X size={20} /></button>
+        </header>
+        <div className="wl-scroll overflow-y-auto py-4">
+          {currentTrack && (
+            <>
+              <h3 className="mb-2 text-sm font-bold">Now Playing</h3>
+              <div className="mb-6 flex items-center gap-3 rounded-lg bg-spotify-elevated p-2 text-spotify-green">
+                <QueueTrack track={currentTrack} />
               </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-sm font-bold text-spotify-green truncate">
-                  {currentTrack.title}
-                </span>
-                <span className="text-xs text-spotify-subtext truncate">
-                  {currentTrack.artistName}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Next Up */}
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-spotify-subtext uppercase tracking-wider">
-              Next Up ({nextTracks.length})
-            </h3>
-          </div>
-
-          {nextTracks.length === 0 ? (
-            <p className="text-xs text-spotify-subtext italic py-4">
-              Queue is empty. Select tracks to play next!
-            </p>
-          ) : (
-            <div className="flex flex-col gap-1">
-              {nextTracks.map((track, idx) => (
-                <div
-                  key={`${track.id}-${idx}`}
-                  onClick={() => setTrack(track, queue)}
-                  className="group flex items-center justify-between p-2 rounded hover:bg-spotify-hover cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded overflow-hidden bg-spotify-elevated shrink-0 relative">
-                      {track.artworkUrl && (
-                        <img
-                          src={track.artworkUrl}
-                          alt={track.title}
-                          className="w-full h-full object-cover"
-                        />
-                      )}
-                      <div className="absolute inset-0 bg-black/40 hidden group-hover:flex items-center justify-center">
-                        <Play className="w-3.5 h-3.5 fill-white text-white" />
-                      </div>
-                    </div>
-                    <div className="flex flex-col min-w-0">
-                      <span className="text-xs font-semibold text-white truncate group-hover:text-spotify-green">
-                        {track.title}
-                      </span>
-                      <span className="text-[10px] text-spotify-subtext truncate">
-                        {track.artistName}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            </>
           )}
+          <h3 className="mb-2 text-sm font-bold">Next Up ({upcoming.length})</h3>
+          {!upcoming.length && <p className="text-sm text-spotify-subtext">No more tracks. Use a song’s menu to add it to the queue.</p>}
+          {upcoming.map((track, i) => (
+            <button
+              key={start + i}
+              aria-label={`Play ${track.title} by ${track.artistName}`}
+              onClick={() => { setTrack(track, queue, start + i); onClose(); }}
+              className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-spotify-hover"
+            >
+              <QueueTrack track={track} />
+              <Play size={16} className="ml-auto shrink-0" />
+            </button>
+          ))}
         </div>
-      </div>
-    </aside>
+      </section>
+    </PlayerDialog>
   );
 }

@@ -1,5 +1,7 @@
 'use client';
 
+import PlayerDialog from './PlayerDialog';
+
 import { Check, Download, Music, Plus, Sparkles, Upload, X } from 'lucide-react';
 import { useState } from 'react';
 import { ExportPlaylist, importSpotifyPlaylist, matchExportTracks, readPlaylistExport } from '../lib/spotifySync';
@@ -119,34 +121,34 @@ export default function SpotifyImportModal({ isOpen, onClose }: SpotifyImportMod
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-      <div className="bg-spotify-elevated border border-spotify-border w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+    <PlayerDialog label="Import Spotify playlists" onClose={onClose} className="wl-center">
+      <div className="bg-spotify-elevated border border-spotify-border w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-full">
         {/* Modal Header */}
-        <div className="flex items-center justify-between p-6 border-b border-spotify-border">
+        <div className="flex items-center justify-between p-4 border-b border-spotify-border">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-spotify-green flex items-center justify-center text-black shadow-lg">
               <Sparkles className="w-5 h-5 fill-current" />
             </div>
             <div>
-              <h2 className="text-xl font-bold text-white tracking-tight">
+              <h2 className="text-xl font-bold text-spotify-text tracking-tight">
                 Import &amp; Sync Spotify Playlist
               </h2>
               <p className="text-spotify-subtext text-xs">
-                Stream your Spotify playlists in 100% full version for free
+                Match songs from a public link or an export file.
               </p>
             </div>
           </div>
           <button
             aria-label="Close import"
             onClick={onClose}
-            className="w-8 h-8 rounded-full hover:bg-white/10 text-spotify-subtext hover:text-white flex items-center justify-center transition-colors"
+            className="w-8 h-8 rounded-full hover:bg-white/10 text-spotify-subtext hover:text-spotify-text flex items-center justify-center transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 flex flex-col gap-5 overflow-y-auto custom-scrollbar flex-1">
+        <div className="p-4 sm:p-6 flex flex-col gap-5 overflow-y-auto custom-scrollbar flex-1">
           {/* Link Input Section */}
           <div className="flex flex-col gap-2">
             <label htmlFor="spotify-import-link" className="text-xs font-bold text-spotify-subtext uppercase tracking-wider">
@@ -159,7 +161,7 @@ export default function SpotifyImportModal({ isOpen, onClose }: SpotifyImportMod
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
-                className="flex-1 bg-black/50 border border-spotify-border focus:border-spotify-green rounded-lg px-4 py-2.5 text-sm text-white outline-none transition-colors"
+                className="min-w-0 flex-1 bg-spotify-base border border-spotify-border focus:border-spotify-green rounded-lg px-4 py-2.5 text-sm text-spotify-text outline-none transition-colors"
               />
               <button
                 onClick={() => handleImport()}
@@ -183,7 +185,7 @@ export default function SpotifyImportModal({ isOpen, onClose }: SpotifyImportMod
                     setUrl(p.url);
                     handleImport(p.url);
                   }}
-                  className="px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-white text-xs font-medium border border-white/10 transition-colors"
+                  className="px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-spotify-text text-xs font-medium border border-white/10 transition-colors"
                 >
                   + {p.name}
                 </button>
@@ -194,10 +196,10 @@ export default function SpotifyImportModal({ isOpen, onClose }: SpotifyImportMod
           {/* Upload Export File */}
           <div className="border-t border-spotify-border pt-4 flex items-center justify-between">
             <div className="flex flex-col">
-              <span className="text-white text-sm font-semibold">Upload Spotify Export File</span>
+              <span className="text-spotify-text text-sm font-semibold">Upload Spotify Export File</span>
               <span className="text-spotify-subtext text-xs">CSV, Spotify playlist JSON, or plain text</span>
             </div>
-            <label className="cursor-pointer px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-2 transition-colors">
+            <label className="cursor-pointer focus-within:ring-2 px-4 py-2 rounded-lg bg-spotify-hover hover:bg-white/20 text-spotify-text text-xs font-bold flex items-center gap-2 transition-colors">
               <Upload className="w-4 h-4" />
               <span>Choose File</span>
               <input
@@ -205,7 +207,7 @@ export default function SpotifyImportModal({ isOpen, onClose }: SpotifyImportMod
                 type="file"
                 accept=".csv,.json,.txt"
                 onChange={handleFileUpload}
-                className="hidden"
+                className="sr-only"
               />
             </label>
           </div>
@@ -229,13 +231,13 @@ export default function SpotifyImportModal({ isOpen, onClose }: SpotifyImportMod
           {importedTracks.length > 0 && (
             <div className="flex flex-col gap-3 mt-2">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <span className="text-sm font-bold text-white truncate max-w-[200px]">
+                <span className="text-sm font-bold text-spotify-text truncate max-w-[200px]">
                   {playlistTitle} ({importedTracks.length} {importedTracks.length === 1 ? 'song' : 'songs'})
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={handleSaveToLibrary}
-                    className="px-3.5 py-1.5 rounded-full border border-white/20 hover:border-spotify-green hover:text-spotify-green text-white font-bold text-xs shadow transition-all flex items-center gap-1.5"
+                    className="px-3.5 py-1.5 rounded-full border border-white/20 hover:border-spotify-green hover:text-spotify-green text-spotify-text font-bold text-xs shadow transition-all flex items-center gap-1.5"
                   >
                     {isSaved ? (
                       <Check className="w-3.5 h-3.5 text-spotify-green" />
@@ -266,7 +268,7 @@ export default function SpotifyImportModal({ isOpen, onClose }: SpotifyImportMod
                     <div className="flex items-center gap-3 min-w-0">
                       <span className="text-spotify-subtext w-4 text-center">{idx + 1}</span>
                       <div className="flex flex-col min-w-0">
-                        <span className="text-white font-medium truncate">{t.title}</span>
+                        <span className="text-spotify-text font-medium truncate">{t.title}</span>
                         <span className="text-spotify-subtext text-[11px] truncate">
                           {t.artistName}
                         </span>
@@ -284,6 +286,6 @@ export default function SpotifyImportModal({ isOpen, onClose }: SpotifyImportMod
           )}
         </div>
       </div>
-    </div>
+    </PlayerDialog>
   );
 }

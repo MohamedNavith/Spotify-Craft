@@ -200,7 +200,7 @@ export default function Sidebar() {
               onClick={() => setCollapsed(!collapsed)}
               aria-expanded={!collapsed}
               aria-controls="library-sidebar-content"
-              aria-label={collapsed ? 'Expand library' : 'Collapse library'}
+              aria-label={collapsed ? 'Expand Your Library' : 'Collapse Your Library'}
               title={collapsed ? 'Expand library' : 'Collapse library'}
               className="flex items-center gap-3 text-spotify-subtext hover:text-white transition-colors group"
             >

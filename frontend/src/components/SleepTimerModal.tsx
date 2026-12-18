@@ -1,5 +1,7 @@
 'use client';
 
+import PlayerDialog from './PlayerDialog';
+
 import { Check, Clock, Moon, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { usePlayerStore } from '../stores/usePlayerStore';
@@ -60,9 +62,9 @@ export default function SleepTimerModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+    <PlayerDialog label="Sleep timer" onClose={closeSleepTimerModal} className="items-end md:items-center justify-center">
       <div
-        className="w-full max-w-sm bg-[#1e1e1e] rounded-t-3xl md:rounded-2xl border-t md:border border-white/10 p-5 flex flex-col shadow-2xl animate-in slide-in-from-bottom duration-300 select-none"
+        className="w-full max-w-sm max-h-full overflow-y-auto bg-spotify-card rounded-t-3xl md:rounded-2xl border-t md:border border-white/10 p-5 flex flex-col shadow-2xl animate-in slide-in-from-bottom duration-300 select-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile Drag Indicator */}
@@ -72,11 +74,11 @@ export default function SleepTimerModal() {
         <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-2">
           <div className="flex items-center gap-2">
             <Moon className="w-5 h-5 text-spotify-green" />
-            <h3 className="text-base font-bold text-white">Sleep timer</h3>
+            <h3 className="text-base font-bold text-spotify-text">Sleep timer</h3>
           </div>
           <button
-            onClick={closeSleepTimerModal}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+            aria-label="Close sleep timer" onClick={closeSleepTimerModal}
+            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-spotify-text flex items-center justify-center transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -105,12 +107,12 @@ export default function SleepTimerModal() {
             return (
               <button
                 key={opt.value}
-                onClick={() => handleSelect(opt.value)}
+                aria-pressed={isSelected} onClick={() => handleSelect(opt.value)}
                 className="py-3 px-2 flex items-center justify-between hover:bg-white/5 active:bg-white/10 rounded-lg transition-colors text-left group"
               >
                 <span
                   className={`text-sm font-medium transition-colors ${
-                    isSelected ? 'text-spotify-green font-bold' : 'text-white/90 group-hover:text-white'
+                    isSelected ? 'text-spotify-green font-bold' : 'text-spotify-text/90 group-hover:text-spotify-text'
                   }`}
                 >
                   {opt.label}
@@ -120,18 +122,8 @@ export default function SleepTimerModal() {
             );
           })}
 
-          {/* Turn Off Button */}
-          {sleepTimerMinutes !== null && (
-            <button
-              onClick={() => handleSelect(null)}
-              className="py-3 px-2 flex items-center justify-between text-red-400 hover:bg-red-500/10 active:bg-red-500/20 rounded-lg transition-colors text-left"
-            >
-              <span className="text-sm font-semibold">Turn off timer</span>
-              <X className="w-4 h-4 text-red-400" />
-            </button>
-          )}
         </div>
       </div>
-    </div>
+    </PlayerDialog>
   );
 }

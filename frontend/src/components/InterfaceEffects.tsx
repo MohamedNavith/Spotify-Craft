@@ -5,9 +5,7 @@ import { flushCloudOutbox } from '../lib/cloudLibrary';
 import { useAuthStore } from '../stores/useAuthStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 
-export function notify(message: string) {
-  window.dispatchEvent(new CustomEvent<string>('wavelength:notice', { detail: message }));
-}
+export { notify } from '../lib/notice';
 
 export default function InterfaceEffects() {
   const artwork = usePlayerStore((state) => state.currentTrack?.artworkUrl);

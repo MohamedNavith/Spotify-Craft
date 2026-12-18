@@ -303,13 +303,12 @@ export default function VerciExperience() {
     }
   };
 
-  // Keyboard shortcut listener (Esc to close, F to fullscreen)
+  // Keyboard shortcut listener (F to fullscreen)
   useEffect(() => {
     if (!isVerciOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsVerciOpen(false);
-      } else if (e.key === 'f' || e.key === 'F') {
+      if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      if (e.key === 'f' || e.key === 'F') {
         toggleFullscreen();
       }
     };

@@ -2,13 +2,11 @@
 
 import ScrollingTitle from './ScrollingTitle';
 import {
-  ArrowDownToLine,
   Check,
   Download,
   Film,
   Heart,
   ListMusic,
-  Maximize2,
   Mic2,
   Moon,
   Orbit,
@@ -21,7 +19,6 @@ import {
   SkipForward,
   Sliders,
   SquarePlay,
-  Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -46,8 +43,9 @@ export default function PlayerBar() {
   const {
     currentTrack,
     isPlaying,
+    queue,
     progress,
-    duration,
+    duration: fullDuration,
     volume,
     isMuted,
     isShuffled,
@@ -55,7 +53,6 @@ export default function PlayerBar() {
     likedTrackIds,
     downloadedTrackIds,
     playbackMode,
-    isNowPlayingVideoOpen,
     isNowPlayingViewOpen,
     isSpotifyImportOpen,
     openSleepTimerModal,
@@ -100,11 +97,12 @@ export default function PlayerBar() {
       const target = e.target instanceof Element ? e.target : null;
       if (
         e.defaultPrevented ||
+        document.querySelector('dialog[open]') ||
         e.isComposing ||
         e.metaKey ||
         e.altKey ||
         (e.ctrlKey && e.code !== 'ArrowLeft' && e.code !== 'ArrowRight') ||
-        target?.closest('input, textarea, select, button, a, [contenteditable], [role="button"], [role="slider"], [role="textbox"]')
+        target?.closest('input, textarea, select, summary, button, a, [contenteditable], [role="button"], [role="slider"], [role="textbox"]')
       ) {
         return;
       }
@@ -176,6 +174,7 @@ export default function PlayerBar() {
 
   const isLiked = currentTrack ? likedTrackIds.has(currentTrack.id) : false;
   const isDownloaded = currentTrack ? downloadedTrackIds.has(currentTrack.id) : false;
+  const duration = playbackMode === 'preview' ? Math.min(30, fullDuration) : fullDuration;
   const progressPercent = duration > 0 ? (progress / duration) * 100 : 0;
 
   useEffect(() => {
@@ -200,6 +199,8 @@ export default function PlayerBar() {
     <>
       {/* Mobile Player Bottom Sheet */}
       <SpotifyMobilePlayer
+        isDownloading={isDownloading}
+        onDownload={handleDownload}
         onOpenLyrics={() => setIsLyricsOpen(true)}
         onOpenQueue={() => setIsQueueOpen(true)}
       />
@@ -210,7 +211,7 @@ export default function PlayerBar() {
         className="wl-player wl-glass hidden md:grid grid-cols-12 items-center h-[76px] lg:h-[84px] border-t px-3 xl:px-4 select-none z-40 shrink-0 text-white"
       >
         {/* Left (Col 1-3): Current Track Cover & Details & Heart */}
-        <div className="col-span-3 flex items-center gap-3.5 min-w-0 pr-4">
+        <div className="col-span-3 flex items-center gap-2 min-w-0 pr-2">
           {currentTrack ? (
             <>
               <button
@@ -241,7 +242,7 @@ export default function PlayerBar() {
                   </button>
                   <button
                     onClick={() => setIsQualityModalOpen(true)}
-                    title={audioStreamDetails ? `Stream details: ${audioStreamDetails.codec} · ${audioStreamDetails.bitrate}` : 'Audio settings'}
+                    title="Audio settings"
                     className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider shrink-0 transition-transform active:scale-95 cursor-pointer border ${
                       audioStreamDetails?.isRealLossless
                         ? 'bg-amber-500/15 text-amber-300 border-amber-500/30 shadow-[0_0_8px_rgba(245,158,11,0.25)]'
@@ -250,7 +251,7 @@ export default function PlayerBar() {
                         : 'bg-white/10 hover:bg-white/15 text-white/70 hover:text-white border-white/15'
                     }`}
                   >
-                    {audioStreamDetails?.codec || 'Audio'}
+                    Audio
                   </button>
                 </div>
                 <span className="text-spotify-subtext text-xs truncate mt-0.5">
@@ -258,7 +259,7 @@ export default function PlayerBar() {
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 ml-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   onClick={() => toggleLike(currentTrack)}
                   aria-pressed={isLiked}
@@ -275,7 +276,7 @@ export default function PlayerBar() {
                 </button>
 
                 <button
-                  disabled={isDownloading || isDownloaded || !canSaveAudioOffline(currentTrack)}
+                  disabled={isDownloading || isDownloaded || !currentTrack.streamUrl || !canSaveAudioOffline(currentTrack)}
                   onClick={handleDownload}
                   className="text-spotify-subtext hover:text-white p-1 transition-colors"
                   title={isDownloaded ? 'Saved in App Storage (Offline)' : canSaveAudioOffline(currentTrack) ? 'Download song for offline listening' : 'Offline download unavailable for this track'}
@@ -307,9 +308,10 @@ export default function PlayerBar() {
                   ? 'border-spotify-green text-spotify-green bg-spotify-green/10 shadow-sm'
                   : 'border-white/20 text-spotify-subtext hover:text-white'
               }`}
-              title="Toggle Full Song Version (Official Audio) vs 30s Snippet"
+              aria-pressed={playbackMode === 'preview'}
+              title="Toggle 30-second previews"
             >
-              {playbackMode === 'full' ? '● Full Master' : '30s Snippet'}
+              {playbackMode === 'full' ? 'Full track' : '30s Snippet'}
             </button>
 
             {/* Shuffle */}
@@ -348,14 +350,14 @@ export default function PlayerBar() {
             {/* Main Spotify Play/Pause White Circle */}
             <button
               onClick={() => togglePlay()}
-              disabled={!currentTrack}
+              disabled={!currentTrack && !queue.length}
               className="w-8 h-8 rounded-full bg-white hover:scale-105 active:scale-95 text-black flex items-center justify-center transition-all shadow-md disabled:opacity-50"
               title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
             >
               {isPlaying ? (
-                <Pause className="w-4 h-4 fill-black" />
+                <Pause className="w-4 h-4 fill-current" />
               ) : (
-                <Play className="w-4 h-4 fill-black ml-0.5" />
+                <Play className="w-4 h-4 fill-current ml-0.5" />
               )}
             </button>
 
@@ -437,7 +439,7 @@ export default function PlayerBar() {
         </div>
 
         {/* Right (Col 10-12): Video, Lyrics, Now Playing View, Volume */}
-        <div className="col-span-3 flex items-center justify-end gap-2.5 text-spotify-subtext">
+        <div className="wl-tools col-span-3 flex items-center justify-end gap-1 text-spotify-subtext">
           {/* 25s Highlight Canvas Video Toggle */}
           <button
             onClick={() => toggleCanvasMode()}
@@ -469,6 +471,7 @@ export default function PlayerBar() {
           {/* Lyrics Button */}
           <button
             onClick={() => setIsLyricsOpen((prev) => !prev)}
+            disabled={!currentTrack}
             title="Lyrics"
             className={`p-1.5 transition-colors relative ${
               isLyricsOpen ? 'text-spotify-green' : 'hover:text-white'
@@ -488,10 +491,10 @@ export default function PlayerBar() {
               setIsVerciOpen(true);
             }}
             title="Verci Conversations (Synced Chat & Native Cards)"
-            className={`px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border transition-colors ${
+            className={`wl-quick-mode px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border transition-colors ${
               isVerciOpen && verciStyle === 'conversations'
                 ? 'bg-[#0A84FF]/20 text-[#38bdf8] border-[#0A84FF]/40'
-                : 'border-white/10 text-white/65 hover:text-white hover:border-white/30'
+                : 'border-white/10 text-spotify-subtext hover:text-white hover:border-white/30'
             }`}
           >
             Chat
@@ -504,10 +507,10 @@ export default function PlayerBar() {
               setIsVerciOpen(true);
             }}
             title="Verci Native Design Cards & Rim Glow"
-            className={`px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border transition-colors ${
+            className={`wl-quick-mode px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border transition-colors ${
               isVerciOpen && verciStyle === 'native'
                 ? 'bg-spotify-green/20 text-spotify-green border-spotify-green/40'
-                : 'border-white/10 text-white/65 hover:text-white hover:border-white/30'
+                : 'border-white/10 text-spotify-subtext hover:text-white hover:border-white/30'
             }`}
           >
             Cards
@@ -529,6 +532,7 @@ export default function PlayerBar() {
           {/* Queue Button */}
           <button
             onClick={() => setIsQueueOpen((prev) => !prev)}
+            aria-haspopup="dialog"
             title="Queue (Q)"
             className={`p-1.5 transition-colors relative ${
               isQueueOpen ? 'text-spotify-green' : 'hover:text-white'
@@ -543,7 +547,7 @@ export default function PlayerBar() {
           {/* Equalizer */}
           <button
             onClick={() => setIsEqualizerOpen(true)}
-            title="10-Band Equalizer & Crossfade"
+            title="10-band equalizer"
             className="hover:text-white transition-colors p-1.5"
           >
             <Sliders className="w-4 h-4" />
@@ -564,7 +568,7 @@ export default function PlayerBar() {
           </button>
 
           {/* Volume Slider */}
-          <div className="flex items-center gap-2 group w-28">
+          <div className="flex items-center gap-2 group w-24 shrink-0">
             <button
               onClick={() => toggleMute()}
               className="hover:text-white transition-colors p-0.5"
@@ -604,14 +608,6 @@ export default function PlayerBar() {
             </div>
           </div>
 
-          {/* Fullscreen Lyrics / Video */}
-          <button
-            onClick={() => setIsLyricsOpen(true)}
-            title="Fullscreen Lyrics"
-            className="hover:text-white transition-colors p-1.5"
-          >
-            <Maximize2 className="w-4 h-4" />
-          </button>
         </div>
       </footer>
 

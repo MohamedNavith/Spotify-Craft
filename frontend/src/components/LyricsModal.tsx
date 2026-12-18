@@ -1,5 +1,7 @@
 'use client';
 
+import PlayerDialog from './PlayerDialog';
+
 import { Check, ChevronDown, ChevronUp, Clock, Mic2, RotateCcw, Sliders, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePlayerStore } from '../stores/usePlayerStore';
@@ -309,6 +311,7 @@ export default function LyricsModal({ isOpen, onClose }: LyricsModalProps) {
   if (!isOpen) return null;
 
   return (
+    <PlayerDialog label="Lyrics" onClose={onClose} className="">
     <div
       style={{
         transform:
@@ -382,7 +385,7 @@ export default function LyricsModal({ isOpen, onClose }: LyricsModalProps) {
           </button>
 
           <button
-            onClick={onClose}
+            aria-label="Close lyrics" onClick={onClose}
             className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shrink-0"
           >
             <X className="w-5 h-5" />
@@ -497,5 +500,6 @@ export default function LyricsModal({ isOpen, onClose }: LyricsModalProps) {
         </button>
       )}
     </div>
+    </PlayerDialog>
   );
 }

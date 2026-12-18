@@ -1,10 +1,10 @@
+import { notify } from '../lib/notice';
 import { playsFromSource } from '../lib/offlineStorage';
 import { getLikedTracks, saveLikedTrack, removeLikedTrack } from '../lib/userPlaylists';
 import { create } from 'zustand';
 import { resolveVideoIdAsync } from '../lib/dynamicResolver';
 import {
   getCachedMasterAudio,
-  isPreviewAudioUrl,
   resolveMasterAudioStream,
 } from '../lib/masterAudioResolver';
 import { resolveVideoId } from '../lib/videoResolver';
@@ -86,7 +86,7 @@ interface PlayerState {
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   setRepeatMode: (mode: RepeatMode) => void;
-  hydrateRepeatMode: () => void;
+  hydratePlayer: () => void;
   togglePlaybackMode: () => void;
   toggleNowPlayingVideo: () => void;
   setIsSpotifyImportOpen: (open: boolean) => void;
@@ -130,7 +130,11 @@ const getInitialHistory = (): UnifiedTrack[] => {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem('wavelength_listening_history');
-    return raw ? JSON.parse(raw) : [];
+    const tracks = raw ? JSON.parse(raw) : [];
+    return Array.isArray(tracks) ? tracks.filter(track =>
+      typeof track?.id === 'string' && typeof track.title === 'string' &&
+      typeof track.artistName === 'string' && !track.streamUrl?.startsWith('blob:')
+    ) : [];
   } catch {
     return [];
   }
@@ -189,8 +193,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   playback: null,
   isPlaying: false,
   queue: [],
-  queueIndex: 0,
-  history: getInitialHistory(),
+  queueIndex: -1,
+  history: [],
   volume: 0.8,
   isMuted: false,
   progress: 0,
@@ -199,7 +203,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   isShuffled: false,
   repeatMode: 'off',
   playbackNonce: 0,
-  playbackMode: 'full', // Default to full version of song
+  playbackMode: 'full',
   isNowPlayingVideoOpen: false,
   isSpotifyImportOpen: false,
   isShareModalOpen: false,
@@ -208,7 +212,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   isExpandedNowPlaying: false,
   isNowPlayingViewOpen: false,
   dynamicVideoId: null,
-  likedTrackIds: new Set(getLikedTracks().map(t=>t.id)),
+  likedTrackIds: new Set<string>(),
   downloadedTrackIds: new Set<string>(),
   isSleepTimerModalOpen: false,
   sleepTimerMinutes: null,
@@ -219,15 +223,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   verciNativeVariant: 'mixed',
   verciLockscreenOverlay: true,
   isLumnGlowEnabled: true,
-  isDynamicIslandVisible: typeof window !== 'undefined' ? localStorage.getItem('wavelength_island_visible') !== 'false' : true,
-  isCanvasModeEnabled: typeof window !== 'undefined' ? localStorage.getItem('wavelength_canvas_enabled') !== 'false' : true,
-  streamingQuality: typeof window !== 'undefined' ? (localStorage.getItem('wavelength_streaming_quality') as StreamingQuality) || 'high-quality' : 'high-quality',
+  isDynamicIslandVisible: true,
+  isCanvasModeEnabled: true,
+  streamingQuality: 'high-quality',
   audioStreamDetails: null,
   isQualityModalOpen: false,
   isLyricsOpen: false,
   isQueueOpen: false,
   isEqualizerOpen: false,
-  lyricsSyncOffset: typeof window !== 'undefined' ? parseFloat(localStorage.getItem('wl_lyrics_sync_offset') || '0') || 0 : 0,
+  lyricsSyncOffset: 0,
   tabHistory: getInitialTabHistory(),
   setIsQualityModalOpen: (open) =>
     set((state) => ({
@@ -255,7 +259,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const currentHist = state.history || [];
     const updatedHist = [track, ...currentHist.filter((t) => t.id !== track.id)].slice(0, 50);
     try {
-      localStorage.setItem('wavelength_listening_history', JSON.stringify(updatedHist));
+      localStorage.setItem('wavelength_listening_history', JSON.stringify(updatedHist.filter(t => !t.streamUrl?.startsWith('blob:'))));
     } catch {}
 
     const instantVideoId = resolveVideoId(track.title, track.artistName);
@@ -267,6 +271,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         queue: newQueue,
         queueIndex: index >= 0 ? index : 0,
         history: updatedHist,
+        seekTarget: null,
         isPlaying: true,
         progress: 0,
         duration: track.duration || 180,
@@ -291,6 +296,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         queue: newQueue,
         queueIndex: index >= 0 ? index : 0,
         history: updatedHist,
+        seekTarget: null,
         isPlaying: true,
         progress: 0,
         duration: cachedMaster.duration,
@@ -308,6 +314,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     // CRITICAL FIX: NEVER assign 30s preview URL to streamUrl! Set streamUrl to null so 30s clip never plays!
     const fallbackPreview = track.streamUrl;
     set({
+      audioStreamDetails: null,
       currentTrack: {
         ...track,
         streamUrl: null, // Keeps audio engine quiet until full song is loaded
@@ -315,6 +322,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       queue: newQueue,
       queueIndex: index >= 0 ? index : 0,
       history: updatedHist,
+      seekTarget: null,
       isPlaying: true,
       progress: 0,
       duration: track.duration || 180,
@@ -326,7 +334,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       resolveVideoIdAsync(track.title, track.artistName).then((resolved) => {
         if (resolved) {
           const current = get().currentTrack;
-          if (current && current.id === track.id) {
+          if (current && current.id === track.id && get().playbackNonce === nextNonce) {
             set({ dynamicVideoId: resolved });
           }
         }
@@ -359,6 +367,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         } else {
           // Avoid leaving playback state stuck as playing when no stream could be resolved
           set({ isPlaying: false });
+          notify('No audio available. Press Play to retry or choose another track.');
         }
       }
 
@@ -386,12 +395,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   setIsPlaying: (isPlaying) => set({ isPlaying }),
 
-  togglePlay: () => set((state) => ({ isPlaying: !state.isPlaying })),
+  togglePlay: () => {
+    const { currentTrack, queue, queueIndex, isPlaying, setTrack } = get();
+    if (!currentTrack) {
+      if (queue.length) setTrack(queue[0], queue, 0);
+      return;
+    }
+    if (!isPlaying && !currentTrack.streamUrl) {
+      setTrack(queue[queueIndex] || currentTrack, queue, queueIndex);
+      return;
+    }
+    set({ isPlaying: !isPlaying });
+  },
 
   nextTrack: () => {
     const state = get();
     const { queue, queueIndex, repeatMode, isShuffled } = state;
     if (queue.length === 0) return;
+    if (!state.currentTrack) return state.setTrack(queue[0], queue, 0);
 
     if (repeatMode === 'one') {
       if (!state.currentTrack?.streamUrl) {
@@ -431,6 +452,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const state = get();
     const { queue, queueIndex, progress } = state;
     if (queue.length === 0) return;
+    if (!state.currentTrack) return state.setTrack(queue[0], queue, 0);
 
     if (progress > 3) {
       state.seek(0);
@@ -442,7 +464,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   seek: (seconds) => {
-    const valid = Math.max(0, isNaN(seconds) ? 0 : seconds);
+    const { currentTrack, duration, playbackMode } = get();
+    if (!currentTrack || !Number.isFinite(seconds)) return;
+    const limit = playbackMode === 'preview' ? Math.min(30, duration) : duration;
+    const valid = Math.max(0, Math.min(limit, seconds));
     set({ seekTarget: valid, progress: valid });
   },
 
@@ -451,7 +476,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   fastForward: (seconds) => {
     const { progress, duration } = get();
     const newTarget = Math.max(0, Math.min(duration || 1000, progress + seconds));
-    set({ seekTarget: newTarget, progress: newTarget });
+    get().seek(newTarget);
   },
 
   setProgress: (seconds) => set({ progress: isNaN(seconds) ? 0 : seconds }),
@@ -486,20 +511,32 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set({ repeatMode: mode });
   },
 
-  hydrateRepeatMode: () => {
+  hydratePlayer: () => {
     if (typeof window === 'undefined') return;
     try {
-      const raw = localStorage.getItem('wavelength_repeat_mode');
-      if (raw === 'off' || raw === 'all' || raw === 'one') {
-        set({ repeatMode: raw });
-      }
+      const repeat = localStorage.getItem('wavelength_repeat_mode');
+      const quality = localStorage.getItem('wavelength_streaming_quality') as StreamingQuality | null;
+      const offset = Number(localStorage.getItem('wl_lyrics_sync_offset'));
+      set({
+        history: getInitialHistory(),
+        likedTrackIds: new Set(getLikedTracks().map(track => track.id)),
+        playbackMode: localStorage.getItem('wavelength_playback_mode') === 'preview' ? 'preview' : 'full',
+        repeatMode: repeat === 'all' || repeat === 'one' ? repeat : 'off',
+        isDynamicIslandVisible: localStorage.getItem('wavelength_island_visible') !== 'false',
+        isCanvasModeEnabled: localStorage.getItem('wavelength_canvas_enabled') !== 'false',
+        streamingQuality: quality && ['none', 'high-efficiency', 'high-quality', 'lossless', 'hi-res-lossless'].includes(quality)
+          ? quality : 'high-quality',
+        lyricsSyncOffset: Number.isFinite(offset) ? offset : 0,
+      });
     } catch {}
   },
 
-  togglePlaybackMode: () =>
-    set((state) => ({
-      playbackMode: state.playbackMode === 'full' ? 'preview' : 'full',
-    })),
+  togglePlaybackMode: () => {
+    const mode = get().playbackMode === 'full' ? 'preview' : 'full';
+    try { localStorage.setItem('wavelength_playback_mode', mode); } catch {}
+    if (mode === 'preview' && get().progress >= 30) get().seek(0);
+    set({ playbackMode: mode });
+  },
 
   toggleNowPlayingVideo: () =>
     set((state) => ({
@@ -591,9 +628,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     } catch {}
     set({ streamingQuality: quality });
 
-    const track = get().currentTrack;
+    const { currentTrack: track, playbackNonce } = get();
     if (track && !playsFromSource(track)) {
       resolveMasterAudioStream(track.title, track.artistName, quality).then((master) => {
+        if (get().playbackNonce !== playbackNonce || get().streamingQuality !== quality) return;
         if (master && master.streamUrl) {
           const current = get().currentTrack;
           if (current && current.id === track.id) {
@@ -605,9 +643,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
                 audioQuality: master.quality,
               },
               audioStreamDetails: master.details || null,
+              duration: master.duration,
             });
           }
+        } else {
+          notify('That quality is unavailable. Keeping the current stream.');
         }
+      }).catch(() => {
+        if (get().playbackNonce === playbackNonce && get().streamingQuality === quality)
+          notify('Could not change stream quality.');
       });
     }
   },

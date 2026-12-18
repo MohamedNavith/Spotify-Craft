@@ -1,7 +1,9 @@
 'use client';
 
-import { Check, Copy, Download, Image as ImageIcon, MessageCircle, Share2, Sparkles, X } from 'lucide-react';
-import { useState } from 'react';
+import PlayerDialog from './PlayerDialog';
+
+import { Check, Copy, Download, Image as ImageIcon, MessageCircle, Share2, X } from 'lucide-react';
+import { useState, useEffect } from 'react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 
 interface ColorTheme {
@@ -55,21 +57,31 @@ const COLOR_THEMES: ColorTheme[] = [
 
 export default function ShareModal() {
   const { isShareModalOpen, closeShareModal, shareTrack, currentTrack } = usePlayerStore();
-  const [mode, setMode] = useState<'song' | 'lyrics'>('song');
   const [selectedTheme, setSelectedTheme] = useState<ColorTheme>(COLOR_THEMES[0]);
   const [copied, setCopied] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    setCopied(false);
+    setMessage('');
+  }, [isShareModalOpen, shareTrack?.id]);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2500);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   if (!isShareModalOpen) return null;
 
   const track = shareTrack || currentTrack;
   if (!track) return null;
 
-  const songUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/Spotify-Craft/?track=${encodeURIComponent(track.title)}`
-    : 'https://mohamednavith.github.io/Spotify-Craft/';
-
-  const shareText = `Listening to "${track.title}" by ${track.artistName} on Wavelength! 🎧 Listen now: ${songUrl}`;
+  const base = /^https?:$/.test(window.location.protocol)
+    ? window.location.origin + (process.env.NEXT_PUBLIC_BASE_PATH || '')
+    : 'https://mohamednavith.github.io/Spotify-Craft';
+  const songUrl = `${base}/search/?q=${encodeURIComponent(track.title)}`;
+  const shareText = `Listening to "${track.title}" by ${track.artistName} on Wavelength. Find it here ${songUrl}`;
 
   // Helper to generate the Spotify-Style 9:16 Photo Card
   const generatePhotoBlob = async (): Promise<Blob | null> => {
@@ -195,11 +207,11 @@ export default function ShareModal() {
           ctx.fillStyle = '#1db954';
           ctx.font = 'bold 30px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('▶ Tap to listen on Wavelength', 540, 1665);
+          ctx.fillText('Wavelength', 540, 1665);
 
           ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
           ctx.font = '22px monospace';
-          ctx.fillText('mohamednavith.github.io/Spotify-Craft', 540, 1770);
+          ctx.fillText(base, 540, 1770);
 
           canvas.toBlob((blob) => resolve(blob), 'image/png');
         };
@@ -222,12 +234,13 @@ export default function ShareModal() {
 
   const handleCopyLink = async () => {
     try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(songUrl);
-      }
+      await navigator.clipboard.writeText(songUrl);
+      setMessage('');
       setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {}
+    } catch {
+      setCopied(false);
+      setMessage('Clipboard unavailable. Select the link below to copy it.');
+    }
   };
 
   // Primary Photo Sharing Handler (Snapchat, Instagram, Social Media)
@@ -255,10 +268,10 @@ export default function ShareModal() {
         a.click();
         URL.revokeObjectURL(url);
         await handleCopyLink();
-        alert('Photo card saved to your device! Deep link copied to clipboard.');
+
       }
-    } catch {
-      await handleCopyLink();
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) setMessage('Could not share the card. Try downloading it.');
     } finally {
       setIsGenerating(false);
     }
@@ -268,7 +281,7 @@ export default function ShareModal() {
     setIsGenerating(true);
     try {
       const blob = await generatePhotoBlob();
-      if (!blob) return;
+      if (!blob) { setMessage('Could not create the card.'); return; }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -295,8 +308,8 @@ export default function ShareModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-md bg-[#181818] rounded-t-3xl border-t border-white/10 p-6 flex flex-col items-center shadow-2xl animate-in slide-in-from-bottom duration-300 max-h-[92vh] overflow-y-auto">
+    <PlayerDialog label="Share track" onClose={closeShareModal} className="items-end justify-center">
+      <div className="wl-share w-full max-w-md bg-[#181818] rounded-t-3xl border-t border-white/10 p-6 flex flex-col items-center shadow-2xl animate-in slide-in-from-bottom duration-300 max-h-[92vh] overflow-y-auto">
         {/* Drag handle */}
         <div className="w-12 h-1.5 bg-white/20 rounded-full mb-4 shrink-0" />
 
@@ -304,7 +317,7 @@ export default function ShareModal() {
         <div className="w-full flex items-center justify-between mb-4">
           <span className="text-sm font-bold text-white">Share photo card</span>
           <button
-            onClick={closeShareModal}
+            aria-label="Close share dialog" onClick={closeShareModal}
             className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
           >
             <X className="w-4 h-4" />
@@ -315,7 +328,7 @@ export default function ShareModal() {
         <div
           onClick={handleSharePhoto}
           title="Tap to share or download photo card"
-          className={`w-[260px] aspect-[9/14] rounded-2xl p-4 flex flex-col justify-between shadow-2xl transition-all duration-300 bg-gradient-to-b ${selectedTheme.gradient} border border-white/10 relative overflow-hidden cursor-pointer group hover:scale-[1.02] active:scale-95`}
+          className={`w-[260px] max-w-full shrink-0 aspect-[9/14] rounded-2xl p-4 flex flex-col justify-between shadow-2xl transition-all duration-300 bg-gradient-to-b ${selectedTheme.gradient} border border-white/10 relative overflow-hidden cursor-pointer group hover:scale-[1.02] active:scale-95`}
         >
           {/* Card Top Branding */}
           <div className="flex items-center justify-between text-white/60">
@@ -328,8 +341,6 @@ export default function ShareModal() {
             <span className="text-[10px] text-white/40 font-mono">SPOTIFY CRAFT</span>
           </div>
 
-          {/* Centerpiece: Mode-dependent */}
-          {mode === 'song' ? (
             <div className="my-auto flex flex-col items-center">
               <div className="w-44 h-44 rounded-xl overflow-hidden shadow-2xl border border-white/10 bg-black/40">
                 {track.artworkUrl ? (
@@ -339,16 +350,6 @@ export default function ShareModal() {
                 )}
               </div>
             </div>
-          ) : (
-            <div className="my-auto p-3 bg-black/40 rounded-xl border border-white/10 backdrop-blur-sm">
-              <Sparkles className="w-4 h-4 text-spotify-green mb-2" />
-              <p className="text-xs font-semibold text-white/90 leading-relaxed italic">
-                &ldquo;Hum tere bin ab reh nahin sakte, tere bina kya wajood mera...&rdquo;
-              </p>
-              <span className="text-[10px] text-spotify-green block mt-2 font-mono">— {track.artistName}</span>
-            </div>
-          )}
-
           {/* Card Bottom Details & Sound Wave Indicator */}
           <div className="bg-black/40 p-2.5 rounded-xl border border-white/5 backdrop-blur-sm flex items-center justify-between">
             <div className="flex flex-col min-w-0 pr-2">
@@ -384,26 +385,6 @@ export default function ShareModal() {
           </button>
         </div>
 
-        {/* Mode Toggle: Song | Lyrics */}
-        <div className="flex bg-[#282828] p-1 rounded-full mb-3 border border-white/5">
-          <button
-            onClick={() => setMode('song')}
-            className={`px-5 py-1.5 rounded-full text-xs font-bold transition-all ${
-              mode === 'song' ? 'bg-white text-black shadow-md' : 'text-[#b3b3b3] hover:text-white'
-            }`}
-          >
-            Song
-          </button>
-          <button
-            onClick={() => setMode('lyrics')}
-            className={`px-5 py-1.5 rounded-full text-xs font-bold transition-all ${
-              mode === 'lyrics' ? 'bg-white text-black shadow-md' : 'text-[#b3b3b3] hover:text-white'
-            }`}
-          >
-            Lyrics
-          </button>
-        </div>
-
         {/* Color Palette Selector Dots */}
         <div className="flex items-center gap-3 mb-5">
           {COLOR_THEMES.map((theme) => (
@@ -418,8 +399,13 @@ export default function ShareModal() {
           ))}
         </div>
 
+        <p role="status" className="mb-2 text-center text-xs text-white/80">
+          {message || 'The link opens a search for this title. Audio files stay private.'}
+        </p>
+        {message && <input readOnly aria-label="Track search link" value={songUrl} onFocus={e => e.target.select()}
+          className="mb-2 w-full rounded bg-white/10 p-2 text-sm text-white" />}
         {/* Social Sharing Actions Row */}
-        <div className="w-full grid grid-cols-4 gap-3 pt-3 border-t border-white/10">
+        <div className="w-full grid grid-cols-4 gap-1 pt-3 border-t border-white/10">
           {/* Copy Link */}
           <button
             onClick={handleCopyLink}
@@ -467,6 +453,6 @@ export default function ShareModal() {
           </button>
         </div>
       </div>
-    </div>
+    </PlayerDialog>
   );
 }

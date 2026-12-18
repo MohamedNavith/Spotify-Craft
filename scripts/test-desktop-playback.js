@@ -39,7 +39,9 @@ if (process.versions.electron) {
     let app;
     try {
       app = await _electron.launch({
-        args: [__filename],
+        args: process.platform === 'linux' && !process.env.DISPLAY
+          ? ['--ozone-platform=headless', '--disable-gpu', __filename]
+          : [__filename],
         executablePath: require('../desktop/node_modules/electron').trim(),
         env: { ...process.env, APP_URL: '', WAVELENGTH_TEST_PROFILE: profile },
       });
@@ -75,8 +77,18 @@ if (process.versions.electron) {
       assert.equal(second.paused, false);
       assert.equal(second.volume, 0.8);
       assert.equal(await page.evaluate(() => window.electronAPI?.platform), 'win32');
+      // Exercise the real preload bridge without claiming global keys on the host.
+      const send = action => app.evaluate(({ BrowserWindow }, action) => {
+        BrowserWindow.getAllWindows()[0].webContents.send('media-control', action);
+      }, action);
+      await send('play-pause');
+      await page.waitForFunction(() => document.querySelector('audio').paused);
+      await send('prev');
+      await page.waitForFunction(() => document.querySelector('audio').currentSrc.endsWith('-1.wav'));
+      await send('next');
+      await page.waitForFunction(() => document.querySelector('audio').currentSrc.endsWith('-2.wav'));
       assert.deepEqual(errors, []);
-      console.log('Windows renderer loaded the local export and advanced at volume 0.8.');
+      console.log('Electron loaded the local export, advanced at volume 0.8 and handled media commands.');
     } finally {
       await app?.close();
       await fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
