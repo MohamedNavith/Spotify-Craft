@@ -10,7 +10,7 @@ declare global {
     __WL_SUPABASE_CONFIG__?: Partial<CloudRuntimeConfig>;
     electronAPI?: {
       platform?: string;
-      onMediaControl?: (callback: (action: string) => void) => void;
+      onMediaControl?: (callback: (action: string) => void) => void | (() => void);
       secureGetItem?: (key: string) => Promise<string | null>;
       secureSetItem?: (key: string, value: string) => Promise<void>;
       secureRemoveItem?: (key: string) => Promise<void>;

@@ -1,0 +1,135 @@
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright-core');
+const { tone } = require('./test-background-playback');
+
+const base = new URL(process.env.WAVELENGTH_URL || 'http://localhost:3001/');
+const url = path => new URL(path, base).href;
+const tracks = [1, 2, 1, 3].map(i => ({
+  id: 'jamendo:qa-' + i, provider: 'jamendo', providerTrackId: 'qa-' + i,
+  title: 'Recording ' + i, artistName: 'Test performer', duration: 40,
+  streamUrl: url('qa-' + i + '.wav'), streamFormat: 'wav', audioDownloadAllowed: true,
+}));
+
+async function run() {
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 568 }, hasTouch: true });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('https://**', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
+    const sample = tone(440);
+    const body = Buffer.concat([sample, ...Array(9).fill(sample.subarray(44))]);
+    body.writeUInt32LE(body.length - 8, 4);
+    body.writeUInt32LE(body.length - 44, 40);
+    await page.route('**/qa-*.wav', route => {
+      const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range || '');
+      if (!range) return route.fulfill({ contentType: 'audio/wav', body });
+      const start = Number(range[1]);
+      const end = Math.min(Number(range[2] || body.length - 1), body.length - 1);
+      return route.fulfill({
+        status: 206, contentType: 'audio/wav', body: body.subarray(start, end + 1),
+        headers: { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${body.length}` },
+      });
+    });
+    await page.addInitScript(tracks => {
+      window.electronAPI = { onMediaControl: fn => { window.sendMedia = fn; } };
+      localStorage.wavelength_user_playlists = JSON.stringify([{ id: 'qa', title: 'Test playlist', tracks, createdAt: 0 }]);
+      Object.defineProperty(navigator, 'clipboard', { value: undefined });
+    }, tracks);
+    const button = name => page.getByRole('button', { name, exact: true });
+    const media = action => page.evaluate(action => window.sendMedia(action), action);
+    const playing = n => page.waitForFunction(n => {
+      const audio = document.querySelector('audio');
+      return !audio.paused && audio.currentTime > 0 && audio.currentSrc.endsWith('qa-' + n + '.wav');
+    }, n);
+
+    await page.goto(url('history/'));
+    await page.evaluate(track => { localStorage.wavelength_listening_history = JSON.stringify([track]); }, tracks[0]);
+    await page.reload();
+    await page.getByLabel('More actions for Recording 1').click();
+    await button('Add to queue').click();
+    await button('Play Recording 1 by Test performer').click();
+    await playing(1);
+    await page.goto(url('playlist/?id=qa'));
+    await button('Play playlist').click();
+    await playing(1);
+    await button('Expand now playing').click();
+    await button('Open queue').click();
+    const queue = page.getByRole('dialog', { name: 'Play Queue' });
+    await queue.getByText('Next Up (3)').waitFor();
+    await queue.getByRole('button', { name: 'Play Recording 1 by Test performer' }).click();
+    await button('Open queue').click();
+    await queue.getByText('Next Up (1)').waitFor();
+    await page.keyboard.press('Escape');
+    await queue.waitFor({ state: 'hidden' });
+    assert(await button('Open queue').evaluate(el => el === document.activeElement));
+    await button('Audio settings').click();
+    await page.getByRole('button', { name: /^Lossless / }).click();
+    await button('Confirm').waitFor();
+    await page.keyboard.press('Escape');
+    await button('Confirm').waitFor({ state: 'hidden' });
+    await button('Close audio settings').click();
+    await button('Share track').click();
+    await button('Copy link').click();
+    assert.equal(await page.getByLabel('Track search link').inputValue(), url('search/?q=Recording%201'));
+    await button('Close share dialog').click();
+    await page.keyboard.press('Escape');
+    await button('Expand now playing').waitFor();
+    console.log('Mobile queue, repeated tracks, focus, nested dialogs and clipboard fallback passed.');
+
+    await media('next');
+    await playing(3);
+    await media('play-pause');
+    await page.waitForFunction(() => document.querySelector('audio').paused);
+    await media('play-pause');
+    await playing(3);
+    for (const width of [768, 1024, 1101, 1200, 1280, 1440, 1600, 1920]) {
+      await page.setViewportSize({ width, height: 780 });
+      const covered = await page.locator('footer button:visible').evaluateAll(buttons => buttons.filter(el => {
+        const r = el.getBoundingClientRect();
+        return !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }).map(el => el.title || el.getAttribute('aria-label')));
+      assert.deepEqual(covered, [], 'Covered at ' + width + ': ' + covered);
+      if (width === 768) {
+        await page.getByTitle('Now Playing View', { exact: true }).click();
+        await page.getByRole('complementary', { name: 'Now playing view' }).getByLabel('Close').click();
+      }
+    }
+    await page.getByTitle('10-band equalizer').click();
+    await button('Rock').click();
+    assert.equal(await page.getByRole('slider', { name: '32Hz' }).inputValue(), '5');
+    await button('Done').click();
+    await page.getByTitle('Toggle 30-second previews').click();
+    await page.evaluate(() => { document.querySelector('audio').currentTime = 30.1; });
+    await page.waitForFunction(() => {
+      const audio = document.querySelector('audio');
+      return audio.paused && audio.currentTime < 1;
+    });
+    console.log('Media commands, transport hit tests, tablet panel, equalizer and preview cutoff passed.');
+
+    await page.goto(url('library/'));
+    const search = page.getByLabel('Search music', { exact: true });
+    await search.fill('die');
+    await page.getByText('Top Results', { exact: true }).waitFor();
+    await search.press('Escape');
+    await page.getByText('Top Results', { exact: true }).waitFor({ state: 'hidden' });
+    assert.equal(page.url(), url('library/'));
+    await page.goto(url('upload/'));
+    const file = page.locator('main input[type=file]');
+    await file.setInputFiles({ name: 'broken.wav', mimeType: 'audio/wav', buffer: Buffer.from('bad audio') });
+    await page.getByLabel('Artist Name').fill('Test artist');
+    await page.locator('#rights').check();
+    await button('Play local file').click();
+    await page.getByText(/This file could not be played/).waitFor();
+    await page.getByTitle('Play (Space)').waitFor();
+    await button('Upload Another Track').click();
+    assert.equal(await page.getByLabel('Artist Name').inputValue(), '');
+    assert.equal(await page.locator('#rights').isChecked(), false);
+    assert(!await page.evaluate(() => localStorage.wavelength_listening_history.includes('blob:')));
+    assert.deepEqual(errors, []);
+    console.log('Escape, invalid audio recovery and upload reset passed.');
+  } finally {
+    await browser.close();
+  }
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });

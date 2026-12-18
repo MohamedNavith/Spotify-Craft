@@ -65,7 +65,7 @@ export default function TrackCard({ track, queue }: TrackCardProps) {
           {track.license && <span className="truncate text-xs text-spotify-subtext">{track.license}</span>}
         </span>
       </button>
-      <details ref={actions} onToggle={event => { if (event.currentTarget.open) setDestinations(getUserPlaylists()); }} className="absolute right-4 top-4 z-10" onBlur={event => {
+      <details ref={actions} onToggle={event => { if (event.currentTarget.open) setDestinations(getUserPlaylists()); }} className="absolute right-2 top-4 z-10 w-[calc(100%-1rem)] max-w-36 pointer-events-none" onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
       }} onKeyDown={event => {
         if (event.key === 'Escape') {
@@ -74,17 +74,21 @@ export default function TrackCard({ track, queue }: TrackCardProps) {
         }
       }}>
         <summary aria-label={`More actions for ${track.title}`} title="Track actions"
-          className="grid size-8 cursor-pointer list-none place-items-center rounded-full bg-black/75 text-white">
+          className="grid ml-auto mr-2 size-8 pointer-events-auto cursor-pointer list-none place-items-center rounded-full bg-black/75 text-white">
           <MoreHorizontal size={17} />
         </summary>
-        <div className="absolute right-0 top-10 grid w-36 rounded-lg border border-spotify-border bg-spotify-card p-1 text-xs text-spotify-text shadow-xl">
+        <div className="absolute right-0 top-10 grid w-full pointer-events-auto rounded-lg border border-spotify-border bg-spotify-card p-1 text-xs text-spotify-text shadow-xl">
           <button type="button" className="rounded p-2 text-left hover:bg-spotify-hover" onClick={() => {
             addToQueue(track);
             dismissActions();
-            notify('Added to queue');
+            if (!currentTrack && window.matchMedia('(max-width: 767px)').matches) {
+              usePlayerStore.getState().setIsQueueOpen(true);
+            } else {
+              notify('Added to queue');
+            }
           }}>Add to queue</button>
-          {destinations.length > 0 && <label className="grid gap-1 p-2">Add to playlist
-            <select aria-label="Choose playlist" className="rounded bg-spotify-base p-1" value="" onChange={event=>{
+          {destinations.length > 0 && <label className="grid min-w-0 gap-1 p-2">Add to playlist
+            <select aria-label="Choose playlist" className="min-w-0 rounded bg-spotify-base p-1" value="" onChange={event=>{
               const saved=addTrackToExistingPlaylist(event.target.value,track);
               dismissActions();
               notify(saved ? 'Saved to '+saved.title : 'Could not save track');

@@ -1,5 +1,7 @@
 'use client';
 
+import { connectEqualizer, supportsEffects, useEqualizer } from '../lib/equalizer';
+import { notify } from '../lib/notice';
 import { playsFromSource } from '../lib/offlineStorage';
 
 import { useEffect, useRef } from 'react';
@@ -11,6 +13,7 @@ import { usePlayerStore } from '../stores/usePlayerStore';
 
 export default function AudioEngine() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const recoveryNonce = useRef<number | null>(null);
   const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
   const prevTrackIdRef = useRef<string | null>(null);
   const loadedSrcRef = useRef<string | null>(null);
@@ -33,6 +36,7 @@ export default function AudioEngine() {
     togglePlay,
     repeatMode,
     playbackNonce,
+    playbackMode,
     isNowPlayingVideoOpen,
     toggleNowPlayingVideo,
     dynamicVideoId,
@@ -41,15 +45,41 @@ export default function AudioEngine() {
     sleepTimerEndTime,
     setSleepTimer,
     setIsPlaying,
-    hydrateRepeatMode,
+    hydratePlayer,
   } = usePlayerStore();
 
   const prevPlaybackNonceRef = useRef<number>(playbackNonce);
 
-  // Hydrate persisted repeat mode after mount to avoid SSR/static-export hydration mismatch.
+  // Read browser preferences and history after mount to avoid SSR/static-export hydration mismatch.
   useEffect(() => {
-    hydrateRepeatMode();
-  }, [hydrateRepeatMode]);
+    hydratePlayer();
+  }, [hydratePlayer]);
+
+  useEffect(() => {
+    const unsubscribe = window.electronAPI?.onMediaControl?.(action => {
+      if (action === 'play-pause') togglePlay();
+      else if (action === 'next') nextTrack();
+      else if (action === 'prev') prevTrack();
+    });
+    if (typeof unsubscribe === 'function') return unsubscribe;
+  }, [togglePlay, nextTrack, prevTrack]);
+
+  const supportsEQ = supportsEffects(currentTrack?.streamUrl);
+  const effectsEnabled = useEqualizer(state => state.enabled);
+  useEffect(() => {
+    const audio = audioRef.current;
+    return () => { audio?.pause(); };
+  }, [supportsEQ]);
+  useEffect(() => {
+    if (supportsEQ && effectsEnabled && audioRef.current) {
+      try {
+        return connectEqualizer(audioRef.current);
+      } catch {
+        useEqualizer.setState({ enabled: false });
+        notify('Audio effects are unavailable in this browser.');
+      }
+    }
+  }, [supportsEQ, effectsEnabled]);
 
   const isLocalOrOffline = playsFromSource(currentTrack);
 
@@ -75,9 +105,10 @@ export default function AudioEngine() {
   }, [currentTrack, videoId, isLocalOrOffline, setDynamicVideoId]);
 
   // Track Ended Handler (reads fresh store state to avoid stale closures)
-  const handleTrackEnded = () => {
+  const handleTrackEnded = (preview = false) => {
     const store = usePlayerStore.getState();
-    if (!store.isPlaying || !audioRef.current?.ended) return;
+    if (!store.isPlaying || (!preview && !audioRef.current?.ended) ||
+        store.playbackNonce !== playbackNonce) return;
 
     if (store.sleepTimerMinutes === -1) {
       store.setIsPlaying(false);
@@ -115,6 +146,7 @@ export default function AudioEngine() {
       loadedSrcRef.current = null;
       audio.pause();
       audio.removeAttribute('src');
+      audio.load();
       return;
     }
 
@@ -166,7 +198,9 @@ export default function AudioEngine() {
     if (!isPlaying || !currentTrack) return;
 
     const timer = setInterval(() => {
-      useAuthStore.getState().incrementWatchTime(1);
+      const audio = audioRef.current;
+      if (audio && !audio.paused && !audio.ended && audio.readyState >= 3)
+        useAuthStore.getState().incrementWatchTime(1);
     }, 1000);
 
     return () => clearInterval(timer);
@@ -178,7 +212,9 @@ export default function AudioEngine() {
     if (!audio || !loadedSrcRef.current) return;
 
     if (isPlaying) {
-      if (audio.ended) {
+      if (audio.error) {
+        audio.load();
+      } else if (audio.ended || (playbackMode === 'preview' && audio.currentTime >= 30)) {
         audio.currentTime = 0;
         setProgress(0);
       }
@@ -188,14 +224,14 @@ export default function AudioEngine() {
     } else {
       audio.pause();
     }
-  }, [isPlaying, setProgress]);
+  }, [isPlaying, playbackMode, setProgress]);
 
   // 3. Volume and Mute Control
   useEffect(() => {
     if (audioRef.current) {
       audioRef.current.volume = isMuted ? 0 : volume;
     }
-  }, [volume, isMuted]);
+  }, [volume, isMuted, supportsEQ]);
 
   // 4. Seek Handling
   useEffect(() => {
@@ -263,6 +299,7 @@ export default function AudioEngine() {
   useEffect(() => {
     if (!('mediaSession' in navigator) || !currentTrack) return;
     try {
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
       if (
         'setPositionState' in navigator.mediaSession &&
         duration > 0 &&
@@ -271,7 +308,7 @@ export default function AudioEngine() {
       ) {
         navigator.mediaSession.setPositionState({
           duration: Math.max(duration, 1),
-          playbackRate: isPlaying ? 1 : 0,
+          playbackRate: 1,
           position: Math.min(progress, duration),
         });
       }
@@ -288,11 +325,16 @@ export default function AudioEngine() {
     <>
       {/* 100% Ad-Free, Instant, High-Fidelity Native HTML5 Audio Engine */}
       <audio
+        key={supportsEQ ? 'local' : 'remote'}
         ref={audioRef}
         preload="auto"
         loop={repeatMode === 'one' && sleepTimerMinutes !== -1}
         onTimeUpdate={() => {
           if (audioRef.current && isFinite(audioRef.current.currentTime)) {
+            if (playbackMode === 'preview' && audioRef.current.currentTime >= 30 && !audioRef.current.ended && !audioRef.current.paused) {
+              handleTrackEnded(true);
+              return;
+            }
             setProgress(audioRef.current.currentTime);
           }
         }}
@@ -312,44 +354,37 @@ export default function AudioEngine() {
             }
           }
         }}
-        onEnded={handleTrackEnded}
-        onError={async (e) => {
-          console.warn('Audio stream error, self-healing with master resolver:', e);
-          if (currentTrack && !isLocalOrOffline) {
-            try {
-              // Invalidate any failing cached stream URL
-              invalidateAudioCache(currentTrack.title, currentTrack.artistName);
-
-              // Fall back to resilient 320kbps Studio Master
-              const fresh = await resolveMasterAudioStream(
-                currentTrack.title,
-                currentTrack.artistName,
-                'high-quality',
-              );
-              const latest = usePlayerStore.getState();
-              const audio = audioRef.current;
-              if (fresh?.streamUrl && audio && latest.playbackNonce === playbackNonce &&
-                  latest.currentTrack?.streamUrl === currentTrack.streamUrl && loadedSrcRef.current !== fresh.streamUrl) {
-                loadedSrcRef.current = fresh.streamUrl;
-                audio.src = fresh.streamUrl;
-                audio.load();
-                playAudio(audio);
-                latest.setAudioStreamDetails({
-                  ...(fresh.details || {
-                    codec: 'AAC',
-                    bitrate: '320 kbps',
-                    sampleRate: '44.1 kHz',
-                    bitDepth: '16-bit',
-                    channels: 'Stereo 2.0',
-                    tier: 'high-quality',
-                    tierLabel: 'High Quality (Lossless Unavailable)',
-                    sizeEstimateMb: 6.8,
-                    isRealLossless: false,
-                  }),
-                  tierLabel: 'High Quality (Lossless Unavailable)',
-                });
-              }
-            } catch {}
+        onEnded={() => handleTrackEnded()}
+        onError={async event => {
+          const audio = event.currentTarget;
+          const source = audio.src;
+          if (!currentTrack?.streamUrl || !audio.error || !source) return;
+          const stillCurrent = () => {
+            const state = usePlayerStore.getState();
+            return state.playbackNonce === playbackNonce && audio.src === source &&
+              state.currentTrack?.streamUrl === currentTrack.streamUrl;
+          };
+          // Retry a remote stream once. A stale response must never replace a newer song.
+          if (!isLocalOrOffline && recoveryNonce.current !== playbackNonce) {
+            recoveryNonce.current = playbackNonce;
+            invalidateAudioCache(currentTrack.title, currentTrack.artistName);
+            const fresh = await resolveMasterAudioStream(
+              currentTrack.title, currentTrack.artistName, 'high-quality',
+            ).catch(() => null);
+            if (!stillCurrent()) return;
+            if (fresh?.streamUrl && fresh.streamUrl !== source) {
+              usePlayerStore.setState({
+                currentTrack: { ...currentTrack, streamUrl: fresh.streamUrl, duration: fresh.duration, audioQuality: fresh.quality },
+                audioStreamDetails: fresh.details || null,
+              });
+              return;
+            }
+          }
+          if (stillCurrent()) {
+            setIsPlaying(false);
+            notify(currentTrack.provider === 'upload'
+              ? 'This file could not be played. Try another audio file.'
+              : 'Audio unavailable. Press Play to retry or choose another track.');
           }
         }}
       />
@@ -430,7 +465,10 @@ function playAudio(audio: HTMLAudioElement) {
     if (error?.name === 'AbortError') return;
     const latest = usePlayerStore.getState();
     if (latest.playbackNonce !== playbackNonce || audio.src !== src || !latest.isPlaying) return;
-    if (error?.name === 'NotAllowedError') latest.setIsPlaying(false);
+    if (!audio.error) {
+      latest.setIsPlaying(false);
+      notify('Playback could not start. Press Play to retry.');
+    }
     console.warn('Unable to start audio:', error?.message || error);
   });
 }

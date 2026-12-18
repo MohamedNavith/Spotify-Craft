@@ -42,7 +42,7 @@ export function canSaveAudioOffline(track: UnifiedTrack) {
 }
 
 export function playsFromSource(track: UnifiedTrack | null) {
-  return !!track && (track.provider === 'upload' || track.id.startsWith('offline-') ||
+  return !!track && (track.provider === 'upload' || track.provider === 'local' || track.id.startsWith('offline-') ||
     track.streamUrl?.startsWith('blob:') || (track.provider === 'jamendo' && !!track.streamUrl));
 }
 

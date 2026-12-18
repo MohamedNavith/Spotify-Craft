@@ -1,18 +1,14 @@
 'use client';
 
 import {
-  Cast,
   Check,
   ChevronDown,
   Download,
-  Film,
   Heart,
   ListMusic,
-  MoreVertical,
   Orbit,
   Pause,
   Play,
-  Plus,
   Repeat,
   Repeat1,
   Share2,
@@ -21,27 +17,31 @@ import {
   SkipForward,
   Sparkles,
   Timer,
-  Tv,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { isTrackOffline, saveTrackOffline } from '../lib/offlineStorage';
+import { canSaveAudioOffline } from '../lib/offlineStorage';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import TrackVideoCanvas from './TrackVideoCanvas';
 
 interface SpotifyMobilePlayerProps {
   onOpenLyrics?: () => void;
   onOpenQueue?: () => void;
+  onDownload: () => void;
+  isDownloading: boolean;
 }
 
 export default function SpotifyMobilePlayer({
   onOpenLyrics,
   onOpenQueue,
+  onDownload,
+  isDownloading,
 }: SpotifyMobilePlayerProps) {
   const {
     currentTrack,
     isPlaying,
     progress,
-    duration,
+    duration: fullDuration,
+    playbackMode,
     togglePlay,
     nextTrack,
     prevTrack,
@@ -53,9 +53,6 @@ export default function SpotifyMobilePlayer({
     toggleLike,
     likedTrackIds,
     downloadedTrackIds,
-    markTrackDownloaded,
-    isNowPlayingVideoOpen,
-    toggleNowPlayingVideo,
     openShareModal,
     openSleepTimerModal,
     sleepTimerMinutes,
@@ -76,24 +73,25 @@ export default function SpotifyMobilePlayer({
   const [isDraggingY, setIsDraggingY] = useState(false);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const [touchStartY, setTouchStartY] = useState<number | null>(null);
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [isDownloaded, setIsDownloaded] = useState(false);
   const miniGestureHandledRef = useRef(false);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const minimize = () => { if (desktop.matches) setIsExpandedNowPlaying(false); };
+    desktop.addEventListener('change', minimize);
+    return () => desktop.removeEventListener('change', minimize);
+  }, [setIsExpandedNowPlaying]);
 
   // Next and previous preview tracks for swipe-peeking
   const nextTrackPreview = queue.length > 0 ? queue[(queueIndex + 1) % queue.length] : null;
   const prevTrackPreview = queue.length > 0 ? queue[(queueIndex - 1 + queue.length) % queue.length] : null;
 
-  useEffect(() => {
-    if (!currentTrack) return;
-    isTrackOffline(currentTrack.id).then((saved) => {
-      setIsDownloaded(saved || downloadedTrackIds.has(currentTrack.id));
-    });
-  }, [currentTrack, downloadedTrackIds]);
-
   if (!currentTrack) return null;
 
+  const RepeatIcon = repeatMode === 'one' ? Repeat1 : Repeat;
+  const saved = downloadedTrackIds.has(currentTrack.id);
   const isLiked = likedTrackIds.has(currentTrack.id);
+  const duration = playbackMode === 'preview' ? Math.min(30, fullDuration) : fullDuration;
   const progressPercent = duration > 0 ? Math.min(100, (progress / duration) * 100) : 0;
 
   const formatTime = (secs: number) => {
@@ -229,6 +227,7 @@ export default function SpotifyMobilePlayer({
       {/* 1. Mobile Floating Mini Player (Sticky above bottom tabs) */}
       {!isExpandedNowPlaying && (
         <div
+          data-no-edge-swipe
           onTouchStart={handleMiniTouchStart}
           onTouchEnd={handleMiniTouchEnd}
           onClick={() => {
@@ -260,7 +259,7 @@ export default function SpotifyMobilePlayer({
             </div>
           </button>
 
-          {/* Right: Cast icon, (+), Play/Pause */}
+          {/* Share, like and play/pause */}
           <div className="flex items-center gap-1 shrink-0">
             <button aria-label="Share track"
               onClick={(e) => {
@@ -269,7 +268,7 @@ export default function SpotifyMobilePlayer({
               }}
               className="p-1.5 text-white/70 hover:text-white"
             >
-              <Cast className="w-4 h-4" />
+              <Share2 className="w-4 h-4" />
             </button>
 
             <button aria-label={isLiked ? 'Unlike track' : 'Like track'} aria-pressed={isLiked}
@@ -280,7 +279,7 @@ export default function SpotifyMobilePlayer({
               }}
               className="p-1.5 text-white/70 hover:text-white"
             >
-              <Plus className={`w-5 h-5 ${isLiked ? 'text-spotify-green' : ''}`} />
+              <Heart className={`w-5 h-5 ${isLiked ? 'text-spotify-green fill-current' : ''}`} />
             </button>
 
             <button aria-label={isPlaying ? 'Pause' : 'Play'}
@@ -291,7 +290,7 @@ export default function SpotifyMobilePlayer({
               }}
               className="w-9 h-9 rounded-full bg-white text-black flex items-center justify-center ml-1 shadow active:scale-90 transition-transform"
             >
-              {isPlaying ? <Pause className="w-4 h-4 fill-black" /> : <Play className="w-4 h-4 fill-black ml-0.5" />}
+              {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
             </button>
           </div>
 
@@ -315,7 +314,8 @@ export default function SpotifyMobilePlayer({
               : 'transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-radius 0.2s ease',
             borderRadius: dragY > 10 ? `${Math.min(32, 16 + dragY / 8)}px` : '0px',
           }}
-          className="md:hidden fixed inset-0 z-50 bg-[#121212] flex flex-col justify-between text-white select-none animate-in slide-in-from-bottom duration-300 overflow-hidden touch-manipulation shadow-2xl"
+          role="region" aria-label="Now playing"
+          className="wl-expanded md:hidden fixed inset-0 z-50 bg-[#121212] flex flex-col justify-between text-white select-none animate-in slide-in-from-bottom duration-300 overflow-y-auto overscroll-contain touch-manipulation shadow-2xl"
         >
           {/* Native Pull-Down Drag Pill Handle */}
           <div
@@ -361,10 +361,10 @@ export default function SpotifyMobilePlayer({
 
             <div className="flex flex-col items-center min-w-0 px-2 text-center">
               <span className="text-[10px] uppercase font-bold tracking-widest text-[#b3b3b3]">
-                Playing from Album
+                {currentTrack.albumName ? 'Playing from album' : 'Now playing'}
               </span>
-              <span className="text-xs font-bold text-white truncate max-w-[220px]">
-                {currentTrack.albumName || 'Official Studio Master'}
+              <span className="text-xs font-bold text-white truncate max-w-full">
+                {currentTrack.albumName || currentTrack.artistName}
               </span>
             </div>
 
@@ -372,28 +372,20 @@ export default function SpotifyMobilePlayer({
               onClick={() => openShareModal(currentTrack)}
               className="p-2 -mr-2 text-white/80 hover:text-white active:scale-75 transition-transform"
             >
-              <MoreVertical className="w-5 h-5" />
+              <Share2 className="w-5 h-5" />
             </button>
           </div>
 
           {/* Center Area: Swipeable Card Container with Adjacent Peeking (Screenshot #3) */}
           <div
+            data-no-edge-swipe
             onTouchStart={handleDeckTouchStart}
             onTouchMove={handleDeckTouchMove}
             onTouchEnd={handleDeckTouchEnd}
-            className="relative z-10 my-auto flex flex-col items-center justify-center w-full overflow-hidden py-4 touch-none cursor-grab active:cursor-grabbing"
+            className="relative z-10 my-auto flex min-h-28 flex-1 flex-col items-center justify-center w-full overflow-hidden py-2 touch-none cursor-grab active:cursor-grabbing"
           >
-            {/* Center Lyrics Line Overlay (Screenshot #1) */}
-            <div className="mb-4 px-6 text-center pointer-events-none">
-              <p className="text-lg md:text-xl font-black text-white/95 tracking-tight drop-shadow-lg animate-in fade-in">
-                {currentTrack.title === 'Tum Hi Ho'
-                  ? 'Hum tere bin ab reh nahin sakte'
-                  : `Now playing: ${currentTrack.title}`}
-              </p>
-            </div>
-
             {/* Swipeable Artwork Deck */}
-            <div className="relative w-full flex items-center justify-center h-[320px]">
+            <div className="relative w-full flex items-center justify-center h-full">
               {/* Previous Track Card Peek (Left) */}
               {dragX > 30 && prevTrackPreview && (
                 <div
@@ -406,7 +398,7 @@ export default function SpotifyMobilePlayer({
 
               {/* Active Current Track Artwork / 25s Climax Video Card with Realtime Drag Transform */}
               <div
-                className="w-[280px] aspect-square rounded-2xl overflow-hidden shadow-[0_25px_60px_rgba(0,0,0,0.9)] bg-black/60 border border-white/10 transition-transform duration-75 relative group"
+                className="h-full max-h-[min(76vw,360px)] aspect-square rounded-2xl overflow-hidden shadow-[0_25px_60px_rgba(0,0,0,0.9)] bg-black/60 border border-white/10 transition-transform duration-75 relative group"
                 style={{
                   transform: `translateX(${dragX}px) rotate(${dragX * 0.03}deg)`,
                 }}
@@ -455,7 +447,7 @@ export default function SpotifyMobilePlayer({
             style={{
               paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 24px)',
             }}
-            className="relative z-10 px-6 pt-2 flex flex-col shrink-0"
+            className="relative z-10 px-4 sm:px-6 pt-2 flex flex-col shrink-0"
           >
             {/* Track Info & Plus (+) button */}
             <div className="flex items-center justify-between mb-3">
@@ -473,7 +465,7 @@ export default function SpotifyMobilePlayer({
                         : 'bg-white/10 text-white/70 border-white/15'
                     }`}
                   >
-                    {audioStreamDetails?.codec || 'Audio'}
+                    Audio
                   </button>
                 </div>
                 <p className="text-xs text-[#b3b3b3] font-medium truncate mt-0.5">{currentTrack.artistName}</p>
@@ -488,7 +480,7 @@ export default function SpotifyMobilePlayer({
                   isLiked ? 'border-spotify-green bg-spotify-green/10 text-spotify-green' : 'border-white/20 text-white'
                 }`}
               >
-                {isLiked ? <Check className="w-5 h-5 text-spotify-green" /> : <Plus className="w-5 h-5" />}
+                {isLiked ? <Check className="w-5 h-5 text-spotify-green" /> : <Heart className="w-5 h-5" />}
               </button>
             </div>
 
@@ -575,7 +567,7 @@ export default function SpotifyMobilePlayer({
               </button>
             </div>
 
-            {/* Bottom Quick Row: Verci Modes, Share, Queue */}
+            {/* Quick actions, repeat and queue */}
             <div className="flex items-center justify-between pt-1 pb-3 text-white/80">
               <div className="flex items-center gap-1.5">
                 <button aria-label="Open visualizer"
@@ -596,7 +588,7 @@ export default function SpotifyMobilePlayer({
                     setIsVerciOpen(true);
                     triggerHaptic(12);
                   }}
-                  className="px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-bold text-sky-300 border border-sky-400/30"
+                  className="hidden min-[370px]:block px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-bold text-sky-300 border border-sky-400/30"
                 >
                   Chat
                 </button>
@@ -607,20 +599,30 @@ export default function SpotifyMobilePlayer({
                     setIsVerciOpen(true);
                     triggerHaptic(12);
                   }}
-                  className="px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-bold text-spotify-green border border-spotify-green/30"
+                  className="hidden min-[370px]:block px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-bold text-spotify-green border border-spotify-green/30"
                 >
                   Cards
                 </button>
               </div>
 
-              <button aria-label="Share track"
+              {canSaveAudioOffline(currentTrack) && (
+                <button
+                  aria-label={saved ? 'Saved offline' : 'Download track'}
+                  disabled={saved || isDownloading || !currentTrack.streamUrl}
+                  className="p-2 disabled:opacity-60"
+                  onClick={onDownload}
+                >
+                  {saved ? <Check size={20} /> : <Download size={20} className={isDownloading ? 'animate-pulse' : ''} />}
+                </button>
+              )}
+              <button aria-label={`Repeat mode: ${repeatMode}`}
                 onClick={() => {
-                  openShareModal(currentTrack);
+                  cycleRepeat();
                   triggerHaptic(12);
                 }}
                 className="p-2 hover:text-white active:scale-90 flex items-center gap-1.5"
               >
-                <Share2 className="w-5 h-5" />
+                <RepeatIcon className={`w-5 h-5 ${repeatMode === 'off' ? '' : 'text-emerald-300'}`} />
               </button>
 
               <button aria-label="Open queue"
@@ -635,7 +637,7 @@ export default function SpotifyMobilePlayer({
             </div>
 
             {/* Lyrics Preview Pull-Up Pill (Screenshot #1) */}
-            <div
+            <button type="button"
               onClick={() => {
                 onOpenLyrics?.();
                 triggerHaptic(15);
@@ -646,8 +648,8 @@ export default function SpotifyMobilePlayer({
                 <Sparkles className="w-4 h-4 text-spotify-green" />
                 <span className="text-xs font-bold text-white">Lyrics preview</span>
               </div>
-              <span className="text-xs font-bold text-spotify-green">Tap for karaoke ↑</span>
-            </div>
+              <span className="text-xs font-bold text-emerald-200">Tap for karaoke ↑</span>
+            </button>
           </div>
         </div>
       )}

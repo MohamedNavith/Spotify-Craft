@@ -1,9 +1,9 @@
 const assert = require('node:assert/strict');
-const { chromium } = require('F:/Spotify-Craft[rea]/Wavelength/node_modules/playwright-core');
+const { chromium } = require('playwright-core');
 const path = require('path');
 
-const ARTIFACT_DIR = 'C:/Users/moham/.gemini/antigravity/brain/95bb04ea-fbf4-4556-944d-c13bda37885d';
-const BASE_URL = 'http://localhost:3001';
+const ARTIFACT_DIR = process.env.QA_ARTIFACT_DIR || path.join(__dirname, '..', 'qa-artifacts');
+const BASE_URL = (process.env.WAVELENGTH_URL || 'http://localhost:3001').replace(/\/+$/, '');
 
 async function swipeLeftEdge(page, id = 1) {
   await page.evaluate((touchId) => {
@@ -37,7 +37,7 @@ async function swipeLeftEdge(page, id = 1) {
 async function testMobileGestures() {
   console.log('📱 Starting Strict LIFO & Mobile Gestures Playwright Suite...');
   const browser = await chromium.launch({
-    executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
     headless: true,
   });
 
@@ -50,6 +50,8 @@ async function testMobileGestures() {
 
   const page = await context.newPage();
   const errors = [];
+  await page.route('https://**', route => new URL(route.request().url()).origin === new URL(BASE_URL).origin ? route.continue() : route.abort());
+  require('node:fs').mkdirSync(ARTIFACT_DIR, { recursive: true });
   page.on('pageerror', (err) => errors.push(err.message));
 
   const primaryNav = page.getByRole('navigation', { name: 'Primary' });
@@ -88,7 +90,7 @@ async function testMobileGestures() {
 
   await primaryNav.getByRole('link', { name: 'Home' }).click();
   await page.waitForTimeout(600);
-  assert.match(page.url(), /localhost:3001\/?$/);
+  assert.equal(page.url(), BASE_URL + '/');
 
   // 5. Strict LIFO Back Popping: / -> /settings -> /library -> /playlist?id=collection-chillLoFi -> /search -> /
   console.log('5. Verifying strict LIFO back popping across stack...');
@@ -111,12 +113,12 @@ async function testMobileGestures() {
 
   await swipeLeftEdge(page, 5);
   console.log('   LIFO Pop 5 ->', page.url());
-  assert.match(page.url(), /localhost:3001\/?$/, 'LIFO pop #5 must return to root /');
+  assert.equal(page.url(), BASE_URL + '/', 'LIFO pop #5 must return to root /');
 
   // 6. On root Home at bottom of LIFO stack -> Next back triggers exit toast!
   console.log('6. Verifying root-bottom Exit Toast...');
   await page.evaluate(() => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    document.dispatchEvent(new Event('backbutton', { cancelable: true }));
   });
   await page.waitForTimeout(300);
   const toastText = await page.locator('#wavelength-exit-toast').innerText();
@@ -131,7 +133,7 @@ async function testMobileGestures() {
   // Tap mini-player to expand full-screen Now Playing
   await page.locator('.wl-mini button[aria-label="Expand now playing"]').click();
   await page.waitForTimeout(600);
-  await page.getByText('Playing from Album').waitFor();
+  await page.getByRole('region', { name: 'Now playing', exact: true }).waitFor();
 
   // Open Lyrics on top of Expanded Now Playing
   await page.getByText('Tap for karaoke ↑').click();
@@ -139,17 +141,17 @@ async function testMobileGestures() {
   await page.getByText('Live Karaoke Lyrics').waitFor();
 
   // Back #1 MUST close Lyrics first while keeping Now Playing open!
-  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+  await page.keyboard.press('Escape');
   await page.waitForTimeout(500);
   const lyricsStillVisible = await page.getByText('Live Karaoke Lyrics').isVisible().catch(() => false);
   assert.equal(lyricsStillVisible, false, 'Lyrics modal must close first (LIFO)');
-  const nowPlayingStillVisible = await page.getByText('Playing from Album').isVisible();
+  const nowPlayingStillVisible = await page.getByRole('region', { name: 'Now playing', exact: true }).isVisible();
   assert.equal(nowPlayingStillVisible, true, 'Expanded Now Playing must stay open after popping Lyrics');
   console.log('   ✓ Overlay LIFO Pop 1 closed Lyrics while preserving Expanded Now Playing');
 
   // Back #2 MUST collapse Expanded Now Playing back to mini-player!
   await swipeLeftEdge(page, 6);
-  const nowPlayingAfterSecondBack = await page.getByText('Playing from Album').isVisible().catch(() => false);
+  const nowPlayingAfterSecondBack = await page.getByRole('region', { name: 'Now playing', exact: true }).isVisible().catch(() => false);
   assert.equal(nowPlayingAfterSecondBack, false, 'Second back must collapse Now Playing');
   await page.screenshot({ path: path.join(ARTIFACT_DIR, 'test_mobile_lifo_verified.png') });
   console.log('   ✓ Overlay LIFO Pop 2 collapsed Now Playing back to mini-player');

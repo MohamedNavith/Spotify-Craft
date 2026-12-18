@@ -781,7 +781,7 @@ async function setupContextRoutes(context, supaConfig) {
   const supa = await startLocalSupabaseMockServer();
   const supaCfg = { url: supa.url, anonKey: 'wl-local-test-anon-key' };
   const tracks = makeTestTracks(front.url);
-  const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+  const chromePath = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
   const browser = await chromium.launch({
     headless: true,
     ...(fs.existsSync(chromePath) ? { executablePath: chromePath } : {}),

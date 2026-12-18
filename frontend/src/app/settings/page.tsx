@@ -2,11 +2,11 @@
 
 import { artistPortrait } from '../../lib/artistPortrait';
 
-import { AlertTriangle, Check, Disc3, Download, Headphones, Heart, Info, Music, Plus, RefreshCw, Settings, Sparkles, Trash2, UserCheck, X } from 'lucide-react';
+import { Check, Download, Heart, Info, Music, Plus, RefreshCw, Settings, Sparkles, Trash2, UserCheck, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CURRENT_APP_VERSION, isNewerVersion } from '../../components/AppUpdateChecker';
 import { usePlayerStore } from '../../stores/usePlayerStore';
-import { StreamingQuality } from '../../types';
+import { QualityOptions } from '../../components/StreamingQualityModal';
 
 interface PopularArtist {
   name: string;
@@ -85,16 +85,9 @@ export default function SettingsPage() {
     toggleDynamicIsland,
     isCanvasModeEnabled,
     toggleCanvasMode,
-    streamingQuality,
-    setStreamingQuality,
-    audioStreamDetails,
-    currentTrack,
   } = usePlayerStore();
   const [favoriteArtists, setFavoriteArtists] = useState<string[]>([]);
   const [customArtistInput, setCustomArtistInput] = useState('');
-  const [autoplay, setAutoplay] = useState(true);
-  const [pendingQuality, setPendingQuality] = useState<StreamingQuality | null>(null);
-  const [showWarningDialog, setShowWarningDialog] = useState(false);
   const [latestReleaseTag, setLatestReleaseTag] = useState<string | null>(null);
 
   useEffect(() => {
@@ -135,7 +128,7 @@ export default function SettingsPage() {
   const handleAddCustomArtist = (e: React.FormEvent) => {
     e.preventDefault();
     const name = customArtistInput.trim();
-    if (!name || favoriteArtists.includes(name)) return;
+    if (!name || favoriteArtists.some(artist => artist.toLowerCase() === name.toLowerCase())) return;
 
     const updated = [...favoriteArtists, name];
     setFavoriteArtists(updated);
@@ -190,14 +183,14 @@ export default function SettingsPage() {
           <form onSubmit={handleAddCustomArtist} className="flex gap-2 max-w-md">
             <input
               type="text"
-              value={customArtistInput}
+              aria-label="Artist name" maxLength={100} value={customArtistInput}
               onChange={(e) => setCustomArtistInput(e.target.value)}
               placeholder="Add another singer (e.g. Ed Sheeran, Adele...)"
-              className="flex-1 bg-spotify-elevated border border-white/10 rounded-full px-4 py-2 text-xs md:text-sm text-white outline-none focus:border-spotify-green transition-colors"
+              className="min-w-0 flex-1 bg-spotify-elevated border border-white/10 rounded-full px-4 py-2 text-xs md:text-sm text-white outline-none focus:border-spotify-green transition-colors"
             />
             <button
               type="submit"
-              disabled={!customArtistInput.trim()}
+              disabled={!customArtistInput.trim() || favoriteArtists.some(a => a.toLowerCase() === customArtistInput.trim().toLowerCase())}
               className="px-5 py-2 rounded-full bg-spotify-green hover:bg-spotify-green-hover text-black font-extrabold text-xs shadow-md transition-all disabled:opacity-50 flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4 stroke-[3]" />
@@ -205,12 +198,19 @@ export default function SettingsPage() {
             </button>
           </form>
 
-          {/* Artists Circular Grid (Spotify Style) */}
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-4 mt-2">
+          <div className="flex flex-wrap gap-2 empty:hidden">
+            {favoriteArtists.filter(name => !DEFAULT_POPULAR_ARTISTS.some(artist => artist.name === name)).map(name => (
+              <button key={name} aria-label={`Remove ${name}`} onClick={() => toggleFavorite(name)}
+                className="flex max-w-full items-center gap-2 rounded-full bg-spotify-elevated px-4 py-2 text-sm">
+                <span className="truncate">{name}</span><X size={16} className="shrink-0" />
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,122px),1fr))] gap-3 mt-2">
             {DEFAULT_POPULAR_ARTISTS.map((artist) => {
               const isSelected = favoriteArtists.includes(artist.name);
               return (
-                <button type="button" aria-label={artist.name} aria-pressed={isSelected}
+                <button type="button" aria-pressed={isSelected}
                   key={artist.name}
                   onClick={() => toggleFavorite(artist.name)}
                   className={`min-w-0 p-2 sm:p-3 rounded-2xl flex flex-col items-center text-center gap-2.5 cursor-pointer transition-all duration-200 group relative border ${
@@ -259,17 +259,18 @@ export default function SettingsPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
             {/* Full Song Default vs Snippet */}
             <div className="p-5 rounded-2xl bg-spotify-card border border-white/5 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-white">Default Playback Mode</h3>
                 <p className="text-xs text-spotify-subtext mt-0.5">
-                  Play full 3-5 minute song streams by default
+                  Choose full playback or the first 30 seconds of each track.
                 </p>
               </div>
 
               <button
+                aria-pressed={playbackMode === 'preview'}
                 onClick={togglePlaybackMode}
                 className={`px-4 py-1.5 rounded-full text-xs font-black uppercase transition-all border ${
                   playbackMode === 'full'
@@ -277,229 +278,12 @@ export default function SettingsPage() {
                     : 'bg-white/10 text-white border-white/20'
                 }`}
               >
-                {playbackMode === 'full' ? '● Full Song (Active)' : '30s Snippet'}
+                {playbackMode === 'full' ? 'Full track' : '30s Snippet'}
               </button>
             </div>
 
-            {/* Current Active Streaming Tier Summary */}
-            <div className="p-5 rounded-2xl bg-spotify-card border border-white/5 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-white">Current Active Tier</h3>
-                <p className="text-xs text-spotify-subtext mt-0.5">
-                  {streamingQuality === 'hi-res-lossless'
-                    ? 'Hi-Res Lossless (Up to 24-bit/192 kHz FLAC)'
-                    : streamingQuality === 'lossless'
-                    ? 'Lossless (24-bit/48 kHz FLAC)'
-                    : streamingQuality === 'high-efficiency'
-                    ? 'High Efficiency (HE-AAC 96 kbps)'
-                    : 'High Quality (AAC 320 kbps Master)'}
-                </p>
-              </div>
-
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-mono font-extrabold uppercase ${
-                  streamingQuality === 'hi-res-lossless' || streamingQuality === 'lossless'
-                    ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                    : 'bg-white/10 text-white border border-white/20'
-                }`}
-              >
-                {streamingQuality === 'hi-res-lossless'
-                  ? 'HI-RES LOSSLESS'
-                  : streamingQuality === 'lossless'
-                  ? 'LOSSLESS'
-                  : streamingQuality === 'high-efficiency'
-                  ? 'HE-AAC'
-                  : 'HIGH QUALITY'}
-              </span>
-            </div>
+            <QualityOptions />
           </div>
-
-          {/* Apple Music Mobile Data Streaming Container */}
-          <div className="flex flex-col gap-4 max-w-xl mx-auto w-full pt-2">
-            <div className="flex items-center justify-between">
-              <span className="text-base font-bold text-white tracking-tight">
-                Mobile Data Streaming
-              </span>
-              <span className="text-[11px] font-medium text-[#8E8E93]">
-                Audio Quality Setting
-              </span>
-            </div>
-
-            {/* Apple iOS Grouped Box */}
-            <div className="bg-[#1C1C1E] rounded-2xl overflow-hidden border border-white/5 shadow-xl divide-y divide-[#2C2C2E]">
-              {[
-                { id: 'none' as const, title: 'None' },
-                { id: 'high-efficiency' as const, title: 'High Efficiency', subtitle: 'HE-AAC with low data usage' },
-                { id: 'high-quality' as const, title: 'High Quality', subtitle: 'AAC 256 kbps' },
-                { id: 'lossless' as const, title: 'Lossless', subtitle: 'ALAC up to 24-bit/48 kHz' },
-                { id: 'hi-res-lossless' as const, title: 'Hi-Res Lossless', subtitle: 'ALAC up to 24-bit/192 kHz' },
-              ].map((opt) => {
-                const isSelected = streamingQuality === opt.id;
-                return (
-                  <div
-                    key={opt.id}
-                    onClick={() => {
-                      if ((opt.id === 'lossless' || opt.id === 'hi-res-lossless') && streamingQuality !== opt.id) {
-                        setPendingQuality(opt.id);
-                        setShowWarningDialog(true);
-                      } else {
-                        setStreamingQuality(opt.id);
-                      }
-                    }}
-                    className="px-4 py-3.5 flex items-center justify-between cursor-pointer hover:bg-white/[0.03] active:bg-white/[0.06] transition-colors"
-                  >
-                    <div className="flex flex-col pr-3">
-                      <span className="text-[15px] font-normal text-white tracking-tight">
-                        {opt.title}
-                      </span>
-                      {opt.subtitle && (
-                        <span className="text-[12px] text-[#8E8E93] font-normal mt-0.5">
-                          {opt.subtitle}
-                        </span>
-                      )}
-                    </div>
-                    {isSelected && (
-                      <Check className="w-5 h-5 text-[#0A84FF] stroke-[2.5] shrink-0" />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Apple Music Streaming Advisory Description */}
-            <div className="px-1 text-[13px] text-[#8E8E93] leading-relaxed space-y-3 font-normal">
-              <p>Lossless streaming will consume significantly more data.</p>
-
-              <div className="space-y-1">
-                <p>A three-minute song will be approximately:</p>
-                <ul className="space-y-0.5 pl-1 text-[#A1A1A6]">
-                  <li>– 1.5 MB with High Efficiency</li>
-                  <li>– 6 MB with High Quality at 256 kbps</li>
-                  <li>– 36 MB with Lossless at 24-bit/48 kHz</li>
-                  <li>– 145 MB with Hi-Res Lossless at 24-bit/192 kHz</li>
-                </ul>
-              </div>
-
-              <p className="text-[12px] text-[#71717A] pt-1 leading-normal">
-                Support varies and depends on song availability, network conditions, and connected speaker or headphone capability.
-              </p>
-            </div>
-
-            {/* Live Audio Stream Details Banner */}
-            {currentTrack && (
-              <div className="p-4 rounded-2xl bg-[#1C1C1E]/90 border border-white/5 flex flex-col gap-2 mt-2">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span className="text-[#8E8E93] flex items-center gap-1.5">
-                    <Disc3 className="w-3.5 h-3.5 text-[#0A84FF] animate-spin-slow" />
-                    Now Playing Verified Audio Specs
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
-                      audioStreamDetails?.isRealLossless
-                        ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                        : 'bg-white/10 text-white/80'
-                    }`}
-                  >
-                    {audioStreamDetails?.tierLabel || 'High Quality AAC'}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px] pt-2 border-t border-white/5">
-                  <div>
-                    <span className="text-[#71717A] block">Format &amp; Codec</span>
-                    <span className="text-white font-mono font-medium">
-                      {audioStreamDetails?.codec || 'AAC'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[#71717A] block">Bitrate</span>
-                    <span className="text-white font-mono font-medium">
-                      {audioStreamDetails?.bitrate || '320 kbps'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[#71717A] block">Sample Rate &amp; Depth</span>
-                    <span className="text-white font-mono font-medium">
-                      {audioStreamDetails?.sampleRate || '44.1 kHz'} / {audioStreamDetails?.bitDepth || '16-bit'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[#71717A] block">Est. Data Consumption</span>
-                    <span className="text-white font-mono font-medium">
-                      ~{audioStreamDetails?.sizeEstimateMb || 6.8} MB / song
-                    </span>
-                  </div>
-                </div>
-
-                {/* DAC & Hardware Decoding Notice */}
-                <div className="mt-1 pt-2.5 border-t border-white/5 flex items-start gap-2.5 text-[11px] text-[#A1A1A6] leading-relaxed">
-                  <Headphones className="w-4 h-4 text-[#0A84FF] shrink-0 mt-0.5" />
-                  <div>
-                    <span className="text-white font-semibold">DAC &amp; Earphone Hardware Status: </span>
-                    {audioStreamDetails?.isRealLossless ? (
-                      <span>
-                        Bit-perfect FLAC stream actively decoding on your DAC hardware at {audioStreamDetails.bitrate} ({audioStreamDetails.sampleRate} / {audioStreamDetails.bitDepth}).
-                      </span>
-                    ) : (
-                      <span>
-                        Type-C DAC Earphone / External DAC is active. Your hardware converts digital audio directly to analog output. Because uncompressed FLAC is not indexed for this specific song or was throttled, Wavelength streams 320 kbps Studio Master AAC so your DAC renders crystal-clear sound with zero buffering.
-                      </span>
-                    )}
-                    <div className="text-[10px] text-[#71717A] mt-1">
-                      ✓ Verified on Type-C DAC Earphones, Vivo X200 series, Oppo Reno 8T &amp; USB Audio Class 2.0 DACs.
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* High Data Consumption Warning Confirmation Modal */}
-          {showWarningDialog && (
-            <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center p-6 animate-fade-in">
-              <div className="bg-[#1C1C1E] border border-white/10 rounded-2xl p-6 max-w-sm w-full text-center flex flex-col items-center gap-3.5 shadow-2xl">
-                <div className="w-12 h-12 rounded-full bg-amber-500/10 text-amber-400 flex items-center justify-center">
-                  <AlertTriangle className="w-6 h-6 stroke-[2.5]" />
-                </div>
-
-                <h4 className="text-[17px] font-bold text-white tracking-tight">
-                  Turn On {pendingQuality === 'hi-res-lossless' ? 'Hi-Res Lossless' : 'Lossless'}?
-                </h4>
-
-                <p className="text-[13px] text-[#8E8E93] leading-relaxed">
-                  Lossless audio streams consume significantly more bandwidth—up to{' '}
-                  <strong className="text-white">
-                    {pendingQuality === 'hi-res-lossless' ? '145 MB' : '36 MB'} per 3-minute song
-                  </strong>
-                  . Streaming over cellular data may quickly consume your mobile data plan.
-                </p>
-
-                <div className="flex flex-col w-full gap-2 pt-2">
-                  <button
-                    onClick={() => {
-                      if (pendingQuality) {
-                        setStreamingQuality(pendingQuality);
-                        setPendingQuality(null);
-                      }
-                      setShowWarningDialog(false);
-                    }}
-                    className="w-full py-2.5 rounded-xl bg-[#0A84FF] hover:bg-[#0071E3] text-white font-semibold text-[14px] transition-colors cursor-pointer"
-                  >
-                    Turn On Lossless
-                  </button>
-                  <button
-                    onClick={() => {
-                      setPendingQuality(null);
-                      setShowWarningDialog(false);
-                    }}
-                    className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white/90 font-medium text-[14px] transition-colors cursor-pointer"
-                  >
-                    Keep High Quality (Default)
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
         </section>
 
         {/* Section 2.5: Display & Edge Customization */}

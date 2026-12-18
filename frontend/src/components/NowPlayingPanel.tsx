@@ -1,13 +1,12 @@
 'use client';
 
-import { Check, Heart, MoreHorizontal, Play, User, X } from 'lucide-react';
+import { Heart, Share2, Play, X } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import TrackVideoCanvas from './TrackVideoCanvas';
 
 export default function NowPlayingPanel() {
   const {
     currentTrack,
-    isPlaying,
     duration,
     queue,
     queueIndex,
@@ -18,6 +17,7 @@ export default function NowPlayingPanel() {
     isCanvasModeEnabled,
     toggleCanvasMode,
     setTrack,
+    openShareModal,
     audioStreamDetails,
     streamingQuality,
     setIsQualityModalOpen,
@@ -31,7 +31,7 @@ export default function NowPlayingPanel() {
   return (
     <aside
       aria-label="Now playing view"
-      className="hidden lg:flex w-[320px] xl:w-[360px] bg-spotify-base rounded-lg p-4 flex-col gap-4 overflow-y-auto custom-scrollbar shrink-0 select-none border border-white/5 animate-in fade-in duration-200"
+      className="wl-now-panel hidden md:flex w-[320px] xl:w-[360px] bg-spotify-base rounded-lg p-4 flex-col gap-4 overflow-y-auto custom-scrollbar shrink-0 select-none border border-white/5 animate-in fade-in duration-200"
     >
       {/* Top Header */}
       <div className="flex items-center justify-between sticky top-0 bg-spotify-base/90 backdrop-blur-md pb-2 z-10">
@@ -68,12 +68,12 @@ export default function NowPlayingPanel() {
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <h3 className="font-black text-xl text-white truncate hover:underline cursor-pointer">
+                <h3 className="font-black text-xl text-white truncate">
                   {currentTrack.title}
                 </h3>
                 <button
                   onClick={() => setIsQualityModalOpen(true)}
-                  title={`Audio Quality: ${audioStreamDetails?.tierLabel || 'High Quality'} (${audioStreamDetails?.codec || 'AAC'} • ${audioStreamDetails?.bitrate || '320kbps'})\nClick to configure audio streaming tier`}
+                  title="Audio settings"
                   className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider shrink-0 transition-transform active:scale-95 cursor-pointer border ${
                     audioStreamDetails?.isRealLossless
                       ? 'bg-amber-500/15 text-amber-300 border-amber-500/30 shadow-[0_0_8px_rgba(245,158,11,0.25)]'
@@ -82,16 +82,10 @@ export default function NowPlayingPanel() {
                       : 'bg-white/10 hover:bg-white/15 text-white/70 hover:text-white border-white/15'
                   }`}
                 >
-                  {audioStreamDetails?.isRealLossless
-                    ? audioStreamDetails.tier === 'hi-res-lossless'
-                      ? 'Hi-Res Lossless'
-                      : 'Lossless'
-                    : streamingQuality === 'high-efficiency'
-                    ? 'HE-AAC'
-                    : '320k'}
+                  Audio
                 </button>
               </div>
-              <p className="text-spotify-subtext text-sm truncate hover:underline cursor-pointer mt-0.5">
+              <p className="text-spotify-subtext text-sm truncate mt-0.5">
                 {currentTrack.artistName}
               </p>
             </div>
@@ -112,42 +106,11 @@ export default function NowPlayingPanel() {
               </button>
               <button
                 className="p-1.5 text-spotify-subtext hover:text-white transition-colors"
-                title="More options"
+                title="Share track" onClick={() => openShareModal(currentTrack)}
               >
-                <MoreHorizontal className="w-5 h-5" />
+                <Share2 className="w-5 h-5" />
               </button>
             </div>
-          </div>
-
-          {/* About the Artist Card (Authentic Spotify Desktop Card) */}
-          <div className="rounded-xl bg-spotify-card hover:bg-spotify-elevated transition-colors overflow-hidden flex flex-col p-4 relative group cursor-pointer border border-white/5 shadow-lg">
-            <span className="font-bold text-sm text-white mb-2">About the artist</span>
-            <div className="flex items-center gap-3">
-              <div className="w-14 h-14 rounded-full overflow-hidden bg-spotify-elevated shrink-0 shadow-md">
-                {currentTrack.artworkUrl ? (
-                  <img
-                    src={currentTrack.artworkUrl}
-                    alt={currentTrack.artistName}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-white">
-                    <User className="w-6 h-6" />
-                  </div>
-                )}
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="font-bold text-white text-base truncate group-hover:underline">
-                  {currentTrack.artistName}
-                </span>
-                <span className="text-xs text-spotify-subtext mt-0.5">
-                  Verified Artist • 48,912,400 monthly listeners
-                </span>
-              </div>
-            </div>
-            <p className="text-xs text-spotify-subtext mt-3 line-clamp-3 leading-relaxed">
-              Top streaming artist featured across global charts, official playlists, and studio masters on Wavelength.
-            </p>
           </div>
 
           {/* Next In Queue Card */}
@@ -157,8 +120,9 @@ export default function NowPlayingPanel() {
                 <span className="font-bold text-sm text-white">Next in queue</span>
                 <span className="text-xs font-bold text-spotify-subtext">Up next</span>
               </div>
-              <div
-                onClick={() => setTrack(nextTrack, queue)}
+              <button
+                aria-label={`Play ${nextTrack.title}`}
+                onClick={() => setTrack(nextTrack, queue, queueIndex + 1)}
                 className="flex items-center justify-between p-2 rounded-lg hover:bg-spotify-hover transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -184,12 +148,12 @@ export default function NowPlayingPanel() {
                     </span>
                   </div>
                 </div>
-                <button
+                <span
                   className="w-8 h-8 rounded-full bg-spotify-green hover:bg-spotify-green-hover text-black flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all shadow-md shrink-0"
                 >
                   <Play className="w-4 h-4 fill-black ml-0.5" />
-                </button>
-              </div>
+                </span>
+              </button>
             </div>
           )}
 
@@ -204,9 +168,9 @@ export default function NowPlayingPanel() {
                 </span>
               </div>
               <div className="flex justify-between">
-                <span>Audio Engine</span>
+                <span>Stream</span>
                 <span className="text-spotify-green font-medium">
-                  {currentTrack.audioQuality || '320kbps Master AAC'}
+                  {audioStreamDetails?.tierLabel || 'Original source'}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -221,7 +185,7 @@ export default function NowPlayingPanel() {
       ) : (
         <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-spotify-subtext">
           <p className="font-bold text-sm text-white">Find something to play</p>
-          <p className="text-xs mt-1">Select a song from your library or search to see live credits and artist insights.</p>
+          <p className="text-xs mt-1">Select a song from your library or search to see credits and upcoming tracks.</p>
         </div>
       )}
     </aside>

@@ -305,3 +305,51 @@ button, a, input, select, [role="button"] {
 /* Keep faces in frame when portraits are displayed in square and circular artwork slots. */
 .wl-shell img[src*="/artists/"] { object-position: center top; }
 .wl-shell img[src$="/arijit-singh.webp"] { object-view-box: inset(0 19% 59% 17%); }
+
+.wl-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: rgb(var(--wl-text));
+}
+.wl-dialog::backdrop { background: rgb(0 0 0 / .68); }
+.wl-dialog[open] { display: flex; }
+.wl-dialog > * { overscroll-behavior: contain; }
+.wl-dialog.wl-center { align-items: center; justify-content: center; padding: 16px; }
+
+/* Keep track, transport and tools in separate columns at intermediate widths. */
+@media (min-width: 1101px) {
+  .wl-player { grid-template-columns: minmax(0, 1fr) minmax(420px, 1.45fr) minmax(330px, 1fr); }
+  .wl-player > div { grid-column: span 1; }
+  .wl-player .wl-tools { gap: 2px; }
+}
+@media (min-width: 1280px) {
+  .wl-player { grid-template-columns: minmax(0, 1fr) minmax(420px, 1.45fr) minmax(440px, 1fr); }
+}
+@media (min-width: 1101px) and (max-width: 1279px) {
+  .wl-tools .wl-quick-mode { display: none; }
+}
+@media (min-width: 768px) and (max-width: 1279px) {
+  .wl-player .wl-transport { gap: 8px; }
+  .wl-now-panel { position: absolute; top: 0; bottom: 8px; right: 8px; z-index: 30; box-shadow: var(--wl-shadow-2); }
+}
+.wl-shell:has(.wl-island) { padding-top: calc(48px + env(safe-area-inset-top)); }
+.wl-expanded { padding-top: env(safe-area-inset-top); --wl-accent-ink: 112 231 193; }
+.wl-shell :has(> input[type=range]:focus-visible) { outline: 2px solid rgb(var(--wl-accent-ink)); outline-offset: 3px; }
+[data-theme=light] .wl-tools .wl-quick-mode { color: rgb(var(--wl-text)); border-color: rgb(var(--wl-line)); }
+[data-theme=light] .wl-now-panel .text-white { color: rgb(var(--wl-text)); }
+.wl-share > * { flex-shrink: 0; }
+.wl-share { --wl-accent-ink: 112 231 193; }
+.wl-dialog input[type=range]::-webkit-slider-thumb { opacity: 1; }
+
+.wl-card:has(details[open]) { z-index: 15; }
+.wl-island { box-shadow: 0 3px 10px rgb(0 0 0 / .25); }
+[data-theme=light] .wl-shell .wl-main summary[title="Track actions"] { color: white; }
+[data-theme=light] .wl-shell .wl-mini { box-shadow: var(--wl-shadow-2); }
+[data-theme=light] .wl-shell nav.wl-glass { box-shadow: 0 -2px 10px rgb(0 0 0 / .1); }

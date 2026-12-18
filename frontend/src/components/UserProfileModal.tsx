@@ -1,5 +1,7 @@
 'use client';
 
+import PlayerDialog from './PlayerDialog';
+
 import {
   AlertTriangle,
   AtSign,
@@ -144,10 +146,7 @@ export default function UserProfileModal() {
             : 'Cloud Synced';
 
   return (
-    <div
-      onClick={() => setIsProfileModalOpen(false)}
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-end p-4 md:p-6 animate-in fade-in duration-200 overflow-y-auto"
-    >
+    <PlayerDialog label="Listening profile" onClose={() => setIsProfileModalOpen(false)} className="items-start justify-end p-4">
       <div
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-sm mt-14 bg-[#1f1f1f] border border-white/15 rounded-3xl p-6 shadow-2xl flex flex-col gap-4 text-white animate-in zoom-in-95 duration-150 relative max-h-[85vh] overflow-y-auto"
@@ -414,6 +413,6 @@ export default function UserProfileModal() {
           )}
         </div>
       </div>
-    </div>
+    </PlayerDialog>
   );
 }

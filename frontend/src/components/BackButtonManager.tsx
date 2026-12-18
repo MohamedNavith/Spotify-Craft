@@ -230,7 +230,7 @@ export default function BackButtonManager() {
     const now = Date.now();
     if (now - lastPressRef.current <= 2000) {
       try {
-        App.exitApp();
+        void App.exitApp().catch(() => {});
       } catch {
         // Browser or desktop webview fallback
       }
@@ -291,7 +291,8 @@ export default function BackButtonManager() {
 
     // 4. Desktop Escape key
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing &&
+          !document.querySelector('dialog[open]') && overlayStackRef.current.length) {
         handleBackNavigationRef.current?.();
       }
     };

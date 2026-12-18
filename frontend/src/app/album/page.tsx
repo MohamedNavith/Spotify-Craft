@@ -45,7 +45,7 @@ const AASHIQUI_2_ALBUM: {
       artistName: 'Arijit Singh, Mithoon',
       albumName: 'Aashiqui 2',
       duration: 262,
-      streamUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview115/v4/e0/65/55/e06555c8-1090-bb7f-94ad-0a5d45465551/mzaf_6436270634698547247.plus.aac.p.m4a',
+      streamUrl: null,
       streamFormat: 'aac',
       artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/bb/23/ee/bb23eeed-0c35-4f1d-2b11-485622777ae4/8902894353007_cover.jpg/600x600bb.jpg',
       license: 'T-Series / Official Release',
@@ -62,7 +62,7 @@ const AASHIQUI_2_ALBUM: {
       artistName: 'Ankit Tiwari, Sandeep Nath',
       albumName: 'Aashiqui 2',
       duration: 390,
-      streamUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview115/v4/e0/65/55/e06555c8-1090-bb7f-94ad-0a5d45465551/mzaf_6436270634698547247.plus.aac.p.m4a',
+      streamUrl: null,
       streamFormat: 'aac',
       artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/bb/23/ee/bb23eeed-0c35-4f1d-2b11-485622777ae4/8902894353007_cover.jpg/600x600bb.jpg',
       license: 'T-Series / Official Release',
@@ -79,7 +79,7 @@ const AASHIQUI_2_ALBUM: {
       artistName: 'Palak Muchhal, Arijit Singh, Jeet Gannguli',
       albumName: 'Aashiqui 2',
       duration: 304,
-      streamUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview115/v4/e0/65/55/e06555c8-1090-bb7f-94ad-0a5d45465551/mzaf_6436270634698547247.plus.aac.p.m4a',
+      streamUrl: null,
       streamFormat: 'aac',
       artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/bb/23/ee/bb23eeed-0c35-4f1d-2b11-485622777ae4/8902894353007_cover.jpg/600x600bb.jpg',
       license: 'T-Series / Official Release',
@@ -96,7 +96,7 @@ const AASHIQUI_2_ALBUM: {
       artistName: 'Arijit Singh, Jeet Gannguli, Irshad Kamil',
       albumName: 'Aashiqui 2',
       duration: 295,
-      streamUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview115/v4/e0/65/55/e06555c8-1090-bb7f-94ad-0a5d45465551/mzaf_6436270634698547247.plus.aac.p.m4a',
+      streamUrl: null,
       streamFormat: 'aac',
       artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/bb/23/ee/bb23eeed-0c35-4f1d-2b11-485622777ae4/8902894353007_cover.jpg/600x600bb.jpg',
       license: 'T-Series / Official Release',
@@ -113,7 +113,7 @@ const AASHIQUI_2_ALBUM: {
       artistName: 'Tulsi Kumar, Arijit Singh, Jeet Gannguli',
       albumName: 'Aashiqui 2',
       duration: 306,
-      streamUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview115/v4/e0/65/55/e06555c8-1090-bb7f-94ad-0a5d45465551/mzaf_6436270634698547247.plus.aac.p.m4a',
+      streamUrl: null,
       streamFormat: 'aac',
       artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/bb/23/ee/bb23eeed-0c35-4f1d-2b11-485622777ae4/8902894353007_cover.jpg/600x600bb.jpg',
       license: 'T-Series / Official Release',
@@ -261,15 +261,16 @@ function AlbumViewContent() {
       {/* Tracklist List (Screenshot #4) */}
       <div className="flex flex-col divide-y divide-white/5">
         {album.tracks.map((track, i) => {
-          const isTrackPlaying = currentTrack?.id === track.id && isPlaying;
+          const isTrackPlaying = albumActive && currentTrack?.id === track.id && isPlaying;
           return (
             <div
               key={track.id}
               className="py-3 flex items-center justify-between cursor-pointer group hover:bg-white/5 px-2 rounded-lg transition-colors"
             >
-              <button type="button" aria-label={(isTrackPlaying ? 'Pause ' : 'Play ') + track.title}
+              <button type="button"
                 onClick={() => albumActive && currentTrack?.id === track.id ? togglePlay() : setTrack(track,album.tracks)}
                 className="flex flex-1 flex-col min-w-0 pr-4 text-left">
+                <span className="sr-only">{isTrackPlaying ? 'Pause' : 'Play'}</span>
                 <span className={`text-base font-bold truncate ${isTrackPlaying ? 'text-spotify-green' : 'text-white'}`}>
                   {track.title}
                 </span>

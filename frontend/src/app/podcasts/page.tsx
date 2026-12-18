@@ -1,7 +1,6 @@
 'use client';
 
-import { Clock, Mic, Play, Radio, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { Mic, Pause, Play } from 'lucide-react';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 
 const SAMPLE_PODCASTS = [
@@ -54,12 +53,14 @@ const SAMPLE_PODCASTS = [
 ];
 
 export default function PodcastsPage() {
-  const { setTrack } = usePlayerStore();
+  const { setTrack, currentTrack, togglePlay, isPlaying } = usePlayerStore();
 
   const handlePlayEpisode = (ep: any, pod: any) => {
+    if (currentTrack?.id === `podcast:${ep.id}`) return togglePlay();
     setTrack({
       id: `podcast:${ep.id}`,
-      provider: 'archive',
+      provider: 'jamendo',
+      audioDownloadAllowed: false,
       providerTrackId: ep.id,
       title: ep.title,
       artistName: pod.host,
@@ -108,32 +109,25 @@ export default function PodcastsPage() {
               {/* Episodes List */}
               <div className="flex flex-col divide-y divide-spotify-border">
                 {pod.episodes.map((ep) => (
-                  <button type="button" aria-label={`Play ${ep.title}`}
+                  <button type="button"
                     key={ep.id}
                     onClick={() => handlePlayEpisode(ep, pod)}
                     className="py-4 text-left flex items-center justify-between group cursor-pointer hover:bg-spotify-hover/40 px-2 rounded transition-colors"
                   >
                     <div className="flex items-center gap-4 min-w-0">
+                      <span className="sr-only">{isPlaying && currentTrack?.id === `podcast:${ep.id}` ? 'Pause' : 'Play'} preview</span>
                       <span aria-hidden="true" className="w-10 h-10 rounded-full bg-white group-hover:bg-spotify-green text-black flex items-center justify-center shrink-0 transition-all group-hover:scale-105">
-                        <Play className="w-4 h-4 fill-black ml-0.5" />
+                        {isPlaying && currentTrack?.id === `podcast:${ep.id}` ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
                       </span>
 
                       <div className="flex flex-col min-w-0">
                         <h3 className="text-sm font-bold text-white group-hover:text-spotify-green transition-colors truncate">
                           {ep.title}
                         </h3>
-                        <div className="flex items-center gap-2 text-xs text-spotify-subtext mt-1">
+                        <div className="flex items-center flex-wrap gap-2 text-xs text-spotify-subtext mt-1">
                           <span>{ep.published}</span>
                           <span>•</span>
                           <span>{Math.floor(ep.duration / 60)} min</span>
-                          {ep.resumeSec > 0 && (
-                            <>
-                              <span>•</span>
-                              <span className="text-spotify-green font-semibold">
-                                Resumes at {Math.floor(ep.resumeSec / 60)}m
-                              </span>
-                            </>
-                          )}
                         </div>
                       </div>
                     </div>
