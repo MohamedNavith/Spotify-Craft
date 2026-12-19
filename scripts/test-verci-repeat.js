@@ -86,12 +86,14 @@ async function run() {
       },
     ];
 
+    await require('./browser-account').browserAccount(page);
     await page.goto(root.href, { waitUntil: 'domcontentloaded' });
+    await page.locator('#main-content').waitFor();
     await page.evaluate(
       ({ twoTracks, oneTrack }) => {
-        localStorage.removeItem('wavelength_repeat_mode');
+        localStorage.removeItem('wavelength_repeat_mode:qa');
         localStorage.setItem(
-          'wavelength_user_playlists',
+          'wl_cloud_playlists:qa',
           JSON.stringify([
             { id: 'verci-two', title: 'Verci Two Tracks', tracks: twoTracks, createdAt: 0 },
             { id: 'verci-one', title: 'Verci Solo Playlist', tracks: oneTrack, createdAt: 1 },

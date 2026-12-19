@@ -17,6 +17,7 @@ async function run() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('https://**', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
+    await require('./browser-account').browserAccount(page);
     const sample = tone(440);
     const body = Buffer.concat([sample, ...Array(9).fill(sample.subarray(44))]);
     body.writeUInt32LE(body.length - 8, 4);
@@ -33,7 +34,7 @@ async function run() {
     });
     await page.addInitScript(tracks => {
       window.electronAPI = { onMediaControl: fn => { window.sendMedia = fn; } };
-      localStorage.wavelength_user_playlists = JSON.stringify([{ id: 'qa', title: 'Test playlist', tracks, createdAt: 0 }]);
+      localStorage['wl_cloud_playlists:qa'] = JSON.stringify([{ id: 'qa', title: 'Test playlist', tracks, createdAt: 0 }]);
       Object.defineProperty(navigator, 'clipboard', { value: undefined });
     }, tracks);
     const button = name => page.getByRole('button', { name, exact: true });
@@ -44,7 +45,7 @@ async function run() {
     }, n);
 
     await page.goto(url('history/'));
-    await page.evaluate(track => { localStorage.wavelength_listening_history = JSON.stringify([track]); }, tracks[0]);
+    await page.evaluate(track => { localStorage['wavelength_listening_history:qa'] = JSON.stringify([track]); }, tracks[0]);
     await page.reload();
     await page.getByLabel('More actions for Recording 1').click();
     await button('Add to queue').click();
@@ -125,7 +126,7 @@ async function run() {
     await button('Upload Another Track').click();
     assert.equal(await page.getByLabel('Artist Name').inputValue(), '');
     assert.equal(await page.locator('#rights').isChecked(), false);
-    assert(!await page.evaluate(() => localStorage.wavelength_listening_history.includes('blob:')));
+    assert(!await page.evaluate(() => localStorage['wavelength_listening_history:qa'].includes('blob:')));
     assert.deepEqual(errors, []);
     console.log('Escape, invalid audio recovery and upload reset passed.');
   } finally {

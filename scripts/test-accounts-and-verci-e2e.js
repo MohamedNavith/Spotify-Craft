@@ -48,7 +48,7 @@ function startStaticFrontendServer() {
   const longWav = createToneWav(12, 554);
   const server = http.createServer((req, res) => {
     const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
-    if (reqUrl.pathname === '/test-audio/bg-1.wav') {
+    if (reqUrl.pathname.endsWith('/test-audio/bg-1.wav')) {
       res.writeHead(200, {
         'Content-Type': 'audio/wav',
         'Content-Length': shortWav.length,
@@ -57,7 +57,7 @@ function startStaticFrontendServer() {
       res.end(shortWav);
       return;
     }
-    if (reqUrl.pathname === '/test-audio/bg-2.wav') {
+    if (reqUrl.pathname.endsWith('/test-audio/bg-2.wav')) {
       res.writeHead(200, {
         'Content-Type': 'audio/wav',
         'Content-Length': longWav.length,
@@ -92,7 +92,7 @@ function startStaticFrontendServer() {
       const addr = server.address();
       resolve({
         server,
-        url: `http://127.0.0.1:${addr.port}/`,
+        url: `http://127.0.0.1:${addr.port}/Spotify-Craft/`,
       });
     });
   });
@@ -341,6 +341,7 @@ function startLocalSupabaseMockServer() {
         }
       }
 
+      if (p === '/rest/v1/listener_preferences') return sendJson(res, 200, []);
       if (p === '/auth/v1/user') {
         const user = authUserFromReq(req);
         if (!user) return sendJson(res, 401, { msg: 'Unauthorized' });
@@ -751,6 +752,7 @@ async function setupContextRoutes(context, supaConfig) {
     window.__WL_SUPABASE_CONFIG__ = cfg;
   }, supaConfig);
 
+  await context.route('https://**',route=>route.abort());
   await context.route('https://api.github.com/**', (route) => {
     route.fulfill({
       status: 200,
@@ -818,7 +820,7 @@ async function setupContextRoutes(context, supaConfig) {
     await pageA.getByLabel('Username').fill('alice_wave');
     await pageA.getByText('@alice_wave is available').waitFor();
     await pageA.getByLabel('Email address').fill('alice@wavelength.test');
-    await pageA.getByLabel('Password').fill('StrongPass123!');
+    await pageA.getByLabel('Password',{exact:true}).fill('StrongPass123!');
     await pageA.getByRole('button', { name: /Send Verification Code/ }).click();
     await pageA.getByLabel('Email Verification Code').waitFor();
 
@@ -846,7 +848,7 @@ async function setupContextRoutes(context, supaConfig) {
 
     await pageA.getByLabel('Email Verification Code').fill(secondOtp);
     await pageA.getByRole('button', { name: /Verify & Create Account/ }).click();
-    await pageA.waitForURL(front.url);
+    await pageA.waitForURL(url=>url.pathname.replace(/\/$/,'') === '/Spotify-Craft');
     console.log('   ✓ Signup OTP lifecycle passed');
 
     // =========================================================================
@@ -925,9 +927,9 @@ async function setupContextRoutes(context, supaConfig) {
 
     await pageDev2.goto(new URL('login/', front.url).href, { waitUntil: 'networkidle' });
     await pageDev2.getByLabel('Email address').fill('alice@wavelength.test');
-    await pageDev2.getByLabel('Password').fill('StrongPass123!');
+    await pageDev2.getByLabel('Password',{exact:true}).fill('StrongPass123!');
     await pageDev2.getByRole('button', { name: 'Log In' }).click();
-    await pageDev2.waitForURL(front.url);
+    await pageDev2.waitForURL(url=>url.pathname.replace(/\/$/,'') === '/Spotify-Craft');
 
     await pageDev2.goto(new URL('playlist/?id=pl-guest-init', front.url).href, { waitUntil: 'networkidle' });
     await pageDev2.getByRole('heading', { name: 'Alice Cloud Mix' }).waitFor();
@@ -969,9 +971,9 @@ async function setupContextRoutes(context, supaConfig) {
     await pageDev2.evaluate(() => localStorage.clear());
     await pageDev2.goto(new URL('login/', front.url).href, { waitUntil: 'networkidle' });
     await pageDev2.getByLabel('Email address').fill('alice@wavelength.test');
-    await pageDev2.getByLabel('Password').fill('StrongPass123!');
+    await pageDev2.getByLabel('Password',{exact:true}).fill('StrongPass123!');
     await pageDev2.getByRole('button', { name: 'Log In' }).click();
-    await pageDev2.waitForURL(front.url);
+    await pageDev2.waitForURL(url=>url.pathname.replace(/\/$/,'') === '/Spotify-Craft');
     await pageDev2.goto(new URL('playlist/?id=pl-guest-init', front.url).href, { waitUntil: 'networkidle' });
     const restoredOrder = await pageDev2.locator('ol li strong').allTextContents();
     assert.deepEqual(
@@ -995,7 +997,7 @@ async function setupContextRoutes(context, supaConfig) {
       return k ? JSON.parse(localStorage.getItem(k)).access_token : null;
     });
     await pageA.getByRole('button', { name: /Sign out/ }).click();
-    await pageA.getByRole('link', { name: 'Log in' }).waitFor();
+    await pageA.getByRole('button', { name: 'Log In',exact:true }).waitFor();
     const scopedKeysRemaining = await pageA.evaluate(() =>
       Object.keys(localStorage).filter(
         (k) => k.startsWith('wl_cloud_') || k.startsWith('wl_sync_outbox:'),
@@ -1007,12 +1009,12 @@ async function setupContextRoutes(context, supaConfig) {
     await pageA.goto(new URL('register/', front.url).href, { waitUntil: 'networkidle' });
     await pageA.getByLabel('Username').fill('bob_hires');
     await pageA.getByLabel('Email address').fill('bob@wavelength.test');
-    await pageA.getByLabel('Password').fill('BobInitial123!');
+    await pageA.getByLabel('Password',{exact:true}).fill('BobInitial123!');
     await pageA.getByRole('button', { name: /Send Verification Code/ }).click();
     await pageA.getByLabel('Email Verification Code').waitFor();
     await pageA.getByLabel('Email Verification Code').fill(supa.state.lastIssuedOtp('bob@wavelength.test'));
     await pageA.getByRole('button', { name: /Verify & Create Account/ }).click();
-    await pageA.waitForURL(front.url);
+    await pageA.waitForURL(url=>url.pathname.replace(/\/$/,'') === '/Spotify-Craft');
     await pageA.getByTitle(/bob_hires/i).first().waitFor();
 
     // Cross-account access test: Account B attempts to read or mutate Account A's playlist
@@ -1049,27 +1051,27 @@ async function setupContextRoutes(context, supaConfig) {
     // Sign out Bob & test Password Reset OTP flow
     await pageA.getByTitle(/bob_hires/i).first().click();
     await pageA.getByRole('button', { name: /Sign out/ }).click();
-    await pageA.getByRole('link', { name: 'Log in' }).waitFor();
+    await pageA.getByRole('button', { name: 'Log In',exact:true }).waitFor();
     await pageA.goto(new URL('login/', front.url).href, { waitUntil: 'networkidle' });
     await pageA.getByRole('button', { name: 'Forgot password?' }).click();
     await pageA.getByLabel('Account Email').fill('bob@wavelength.test');
     await pageA.getByRole('button', { name: 'Send Reset OTP' }).click();
     await pageA.getByLabel('Reset OTP Code').waitFor();
     await pageA.getByLabel('Reset OTP Code').fill(supa.state.lastIssuedOtp('bob@wavelength.test'));
-    await pageA.getByLabel('New Password').fill('BobResetPass99!');
+    await pageA.getByLabel('New Password',{exact:true}).fill('BobResetPass99!');
     await pageA.getByRole('button', { name: 'Reset Password & Log In' }).click();
-    await pageA.waitForURL(front.url);
+    await pageA.waitForURL(url=>url.pathname.replace(/\/$/,'') === '/Spotify-Craft');
     await pageA.getByTitle(/bob_hires/i).first().waitFor();
 
     // Sign back into Alice & test Account Deletion
     await pageA.getByTitle(/bob_hires/i).first().click();
     await pageA.getByRole('button', { name: /Sign out/ }).click();
-    await pageA.getByRole('link', { name: 'Log in' }).waitFor();
+    await pageA.getByRole('button', { name: 'Log In',exact:true }).waitFor();
     await pageA.goto(new URL('login/', front.url).href, { waitUntil: 'networkidle' });
     await pageA.getByLabel('Email address').fill('alice@wavelength.test');
-    await pageA.getByLabel('Password').fill('StrongPass123!');
+    await pageA.getByLabel('Password',{exact:true}).fill('StrongPass123!');
     await pageA.getByRole('button', { name: 'Log In' }).click();
-    await pageA.waitForURL(front.url);
+    await pageA.waitForURL(url=>url.pathname.replace(/\/$/,'') === '/Spotify-Craft');
     await pageA.getByTitle(/alice_wave/i).first().click();
     await pageA.getByRole('button', { name: 'Delete Account' }).click();
     await pageA.getByLabel('Confirm account deletion').fill('alice_wave');
@@ -1082,6 +1084,12 @@ async function setupContextRoutes(context, supaConfig) {
     // 5. Verci Conversations & Native Design + Background Playback with Wave BG
     // =========================================================================
     console.log('5. Verifying Verci Conversations, Native Design & background tab next-track audio...');
+    // The deleted account must not retain access. Sign back into B and use
+    // the explicit device import flow for the two synthetic tracks.
+    await pageA.getByLabel('Email address').fill('bob@wavelength.test');
+    await pageA.getByLabel('Password',{exact:true}).fill('BobResetPass99!');
+    await pageA.getByRole('button', {name:'Log In',exact:true}).click();
+    await pageA.getByTitle(/bob_hires/i).first().waitFor();
     await pageA.evaluate((frontHref) => {
       const localTracks = [
         {
@@ -1125,6 +1133,9 @@ async function setupContextRoutes(context, supaConfig) {
         ]),
       );
     }, front.url);
+    await pageA.goto(new URL('library/',front.url).href);
+    await pageA.getByRole('button',{name:'Import Local Library'}).click();
+    await pageA.getByText('Verci Stage Check').first().waitFor();
     await pageA.goto(new URL('playlist/?id=verci-e2e-pl', front.url).href, { waitUntil: 'networkidle' });
     await pageA.locator('main').getByRole('button', { name: 'Play playlist', exact: true }).click();
     await pageA.waitForFunction(() => Boolean(document.querySelector('audio')?.currentSrc));

@@ -17,11 +17,11 @@ async function verifyLibrary(page) {
     .getByRole('button', { name: /Die With A Smile ·/ })
     .first()
     .click();
-  await main.getByRole('button', { name: 'Play Die With A Smile', exact: true }).waitFor();
+  await main.getByRole('button', { name: /^Play Die With A Smile / }).waitFor();
   await page.reload();
   await main.getByRole('button', { name: 'Remove Die With A Smile', exact: true }).click();
   await main
-    .getByRole('button', { name: 'Play Die With A Smile', exact: true })
+    .getByRole('button', { name: /^Play Die With A Smile / })
     .waitFor({ state: 'detached' });
 
   await page.getByTitle('Create playlist or blend').click();
@@ -72,7 +72,7 @@ async function verifyImport(page) {
     .getByRole('complementary', { name: 'Your library' })
     .getByText('Morning Drive', { exact: true })
     .click();
-  await page.locator('main').getByRole('button', { name: 'Play Tum Hi Ho', exact: true }).waitFor();
+  await page.locator('main').getByRole('button', { name: /^Play Tum Hi Ho / }).waitFor();
 }
 
 // An ordinary PCM file lets the browser exercise media and IndexedDB without network access.
@@ -115,9 +115,9 @@ async function verifyQueueAndOfflinePlayback(page) {
     audioDownloadAllowed: true,
   }));
   await page.evaluate((tracks) => {
-    const library = JSON.parse(localStorage.getItem('wavelength_user_playlists') || '[]');
+    const library = JSON.parse(localStorage.getItem('wl_cloud_playlists:qa') || '[]');
     library.push({ id: 'test-media', title: 'Media test', tracks, createdAt: 0 });
-    localStorage.setItem('wavelength_user_playlists', JSON.stringify(library));
+    localStorage.setItem('wl_cloud_playlists:qa', JSON.stringify(library));
   }, tracks);
   await page.goto(new URL('playlist/?id=test-media', root).href);
   const main = page.locator('main');
@@ -126,13 +126,13 @@ async function verifyQueueAndOfflinePlayback(page) {
     page.waitForFunction(() => document.querySelector('audio')?.currentTime > 0.1);
   await playing();
   await page.getByTitle('Next (Ctrl+Right)').click();
-  await main.getByRole('button', { name: 'Pause Test audio 2', exact: true }).waitFor();
+  await main.getByRole('button', { name: /^Pause Test audio 2 / }).waitFor();
   await page.waitForFunction(() =>
     document.querySelector('audio')?.currentSrc.includes('playlist-test-2'),
   );
   await playing();
   await page.getByTitle('Previous (Ctrl+Left)').click();
-  await main.getByRole('button', { name: 'Pause Test audio 1', exact: true }).waitFor();
+  await main.getByRole('button', { name: /^Pause Test audio 1 / }).waitFor();
   await page.getByTitle('Download song for offline listening').click();
   await page.getByTitle('Saved in App Storage (Offline)').waitFor();
   await page.goto(new URL('library/', root).href);
@@ -156,6 +156,7 @@ async function run() {
     await page.route('https://api.github.com/**', (route) => route.abort());
     await page.route('https://api.jamendo.com/**', (route) => route.abort());
     await page.route('https://itunes.apple.com/**', (route) => route.abort());
+    await require('./browser-account').browserAccount(page);
     await verifyLibrary(page);
     await verifyImport(page);
     await verifyQueueAndOfflinePlayback(page);

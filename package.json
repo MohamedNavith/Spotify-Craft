@@ -1,7 +1,7 @@
 {
   "name": "wavelength-monorepo",
   "version": "2.0.0",
-  "description": "Wavelength Spotify-Grade Music Streaming Ecosystem",
+  "description": "Wavelength music player",
   "private": true,
   "scripts": {
     "dev:backend": "npm --prefix backend run start:dev",
@@ -15,9 +15,17 @@
     "bot:deploy": "npm --prefix discord-bot run deploy:commands",
     "build:bot": "npm --prefix discord-bot run build",
     "docker:up": "docker compose up --build -d",
-    "docker:down": "docker compose down"
+    "docker:down": "docker compose down",
+    "verify:web": "bash scripts/verify-web.sh",
+    "capture:launch": "bash scripts/verify-web.sh --campaign",
+    "lint": "oxlint --quiet frontend/src scripts backend/src && node scripts/scan-secrets.js"
   },
   "dependencies": {
     "playwright-core": "^1.65.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "axe-core": "^4.14.1",
+    "oxlint": "^1.98.0"
   }
 }
