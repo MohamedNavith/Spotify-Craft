@@ -1,7 +1,7 @@
 {
   "name": "Wavelength - Music Streaming",
   "short_name": "Wavelength",
-  "description": "Production-quality Spotify-style music streaming application",
+  "description": "Play local music, arrange a queue and keep your playlists together.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#121212",

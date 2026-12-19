@@ -90,7 +90,10 @@ jobs:
           npm --prefix frontend audit --omit=dev --audit-level=high
 
       - name: Validate static export and browser journeys
-        run: npm run verify:web
+        run: |
+          export BACKGROUND_CHROME="$(command -v google-chrome)"
+          "$BACKGROUND_CHROME" --version
+          npm run verify:web
 
       - name: Capture Wavelength demonstration media
         if: ${{ !cancelled() && hashFiles('frontend/out/index.html') != '' }}

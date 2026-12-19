@@ -44,14 +44,20 @@ function tone(frequency) {
 
 async function run() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'wavelength-tab-test-'));
-  const executable = process.env.CHROME_PATH || (process.platform === 'win32'
+  // Hosted Ubuntu allows its installed Chrome sandbox. Keep the normal
+  // visibility scheduler and launch outside Playwright's automation defaults.
+  const executable = process.env.BACKGROUND_CHROME || process.env.CHROME_PATH || (process.platform === 'win32'
     ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
     : chromium.executablePath());
   const child = spawn(executable, [
     '--headless', '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
-    '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
-  ], { windowsHide: true, stdio: 'ignore' });
+    '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
+  ], { windowsHide: true, stdio: ['ignore','ignore','pipe'] });
   let launchError;
+  child.stderr.on('data', data=>{
+    if (/no usable sandbox|failed to move to new namespace|FATAL/i.test(String(data)))
+      launchError = new Error('The system browser failed to start its sandbox');
+  });
   child.on('error', error => { launchError = error; });
   let browser;
   try {

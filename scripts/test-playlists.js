@@ -17,11 +17,11 @@ async function verifyLibrary(page) {
     .getByRole('button', { name: /Die With A Smile ·/ })
     .first()
     .click();
-  await main.getByRole('button', { name: /^Play Die With A Smile / }).waitFor();
+  await main.getByRole('button', { name: /^Die With A Smile .*Catalog only/ }).waitFor();
   await page.reload();
   await main.getByRole('button', { name: 'Remove Die With A Smile', exact: true }).click();
   await main
-    .getByRole('button', { name: /^Play Die With A Smile / })
+    .getByRole('button', { name: /^Die With A Smile .*Catalog only/ })
     .waitFor({ state: 'detached' });
 
   await page.getByTitle('Create playlist or blend').click();
@@ -72,7 +72,7 @@ async function verifyImport(page) {
     .getByRole('complementary', { name: 'Your library' })
     .getByText('Morning Drive', { exact: true })
     .click();
-  await page.locator('main').getByRole('button', { name: /^Play Tum Hi Ho / }).waitFor();
+  await page.locator('main').getByRole('button', { name: /^Tum Hi Ho .*Catalog only/ }).waitFor();
 }
 
 // An ordinary PCM file lets the browser exercise media and IndexedDB without network access.

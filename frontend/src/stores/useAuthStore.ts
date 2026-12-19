@@ -721,7 +721,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await get().logout();
     try {
       for (const key of Object.keys(localStorage)) {
-        if (key.endsWith(':' + user.id) && /^(pending:)?(wavelength|wl_)/.test(key)) localStorage.removeItem(key);
+        if (key.endsWith(':' + user.id) && /^(pending:)?(wavelength|wl_|volume:|mute:)/.test(key)) localStorage.removeItem(key);
       }
       indexedDB.deleteDatabase('wavelength_offline_db:' + user.id);
     } catch { /* Private storage may be disabled. */ }

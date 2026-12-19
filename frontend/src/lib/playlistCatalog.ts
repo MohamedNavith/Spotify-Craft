@@ -13,8 +13,8 @@ export interface PlaylistSummary {
 }
 
 const picks: [keyof typeof CURATED_OFFICIAL_HITS, string, string][] = [
-  ['todayTopHits', "Today's Top Hits", 'Pop essentials'],
-  ['global50', 'Global Top 50', 'Global pop and chart favorites'],
+  ['todayTopHits', "Pop essentials", 'Pop essentials'],
+  ['global50', 'Global pop', 'Global pop and chart favorites'],
   ['bollywoodHits', 'Hot Hits India', 'Bollywood and Hindi favorites'],
   ['chillLoFi', 'Chill Waves & Lo-Fi', 'Laid-back music for study and focus'],
 ];

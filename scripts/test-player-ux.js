@@ -96,9 +96,33 @@ async function run() {
         await page.getByRole('complementary', { name: 'Now playing view' }).getByLabel('Close').click();
       }
     }
+    // Observe the existing graph without rerouting its output or adding gain.
+    await page.evaluate(() => {
+      const connect = AudioNode.prototype.connect;
+      AudioNode.prototype.connect = function(target, ...args) {
+        if (target === this.context.destination) {
+          const analyser = this.context.createAnalyser();
+          connect.call(this, analyser);
+          window.readLevel = () => {
+            const buffer = new Float32Array(analyser.fftSize);
+            analyser.getFloatTimeDomainData(buffer);
+            return Math.sqrt(buffer.reduce((sum,v)=>sum + v*v,0)/buffer.length);
+          };
+        }
+        return connect.call(this,target,...args);
+      };
+    });
     await page.getByTitle('10-band equalizer').click();
+    await button('Flat').click();
+    await page.waitForFunction(()=>window.readLevel?.()>0.02);
+    const flat = await page.evaluate(()=>window.readLevel());
     await button('Rock').click();
     assert.equal(await page.getByRole('slider', { name: '32Hz' }).inputValue(), '5');
+    await page.waitForFunction(original=>window.readLevel()>0.001 && window.readLevel()<original*0.8,flat);
+    const rock=await page.evaluate(()=>window.readLevel());
+    await button('Flat').click();
+    await page.waitForFunction(original=>Math.abs(window.readLevel()-original)<original*0.05,flat);
+    console.log('EQ output RMS', {flat,rock,restored:await page.evaluate(()=>window.readLevel())});
     await button('Done').click();
     await page.getByTitle('Toggle 30-second previews').click();
     await page.evaluate(() => { document.querySelector('audio').currentTime = 30.1; });

@@ -36,6 +36,8 @@ export default function RootLayout({
   return (
     <html lang="en" className={`dark ${figtree.variable}`}>
       <body className={`${figtree.className} font-sans wl-shell w-full flex flex-col overflow-hidden`}>
+        <link rel="preload" as="image" href={(process.env.NEXT_PUBLIC_BASE_PATH || '') + '/studio/mobile.webp'} media="(max-width:900px)" fetchPriority="high" />
+        <link rel="preload" as="image" href={(process.env.NEXT_PUBLIC_BASE_PATH || '') + '/studio/0.webp'} media="(min-width:901px)" fetchPriority="high" />
         <SessionGate>{children}</SessionGate>
       </body>
     </html>

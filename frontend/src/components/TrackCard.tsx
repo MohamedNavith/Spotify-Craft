@@ -1,5 +1,6 @@
 'use client';
 
+import { catalogOnly } from '../lib/playbackSource';
 import { MoreHorizontal, Pause, Play } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { addTrackToExistingPlaylist, getUserPlaylists, UserPlaylist } from '../lib/userPlaylists';
@@ -24,12 +25,13 @@ export default function TrackCard({ track, queue }: TrackCardProps) {
   const [destinations,setDestinations] = useState<UserPlaylist[]>([]);
   const isCurrent = currentTrack?.id === track.id;
   const isActive = isCurrent && isPlaying;
-  const actionLabel = `${isActive ? 'Pause' : 'Play'} ${track.title}`;
+  const listing = catalogOnly(track);
+  const actionLabel = listing ? track.title + " · Catalog only" : `${isActive ? 'Pause' : 'Play'} ${track.title}`;
   const isLiked = likedTrackIds.has(track.id);
 
   function play() {
     if (isCurrent) togglePlay();
-    else setTrack(track, queue);
+    else setTrack(track, queue?.filter(item => !catalogOnly(item)));
   }
 
   function dismissActions() {
@@ -48,21 +50,21 @@ export default function TrackCard({ track, queue }: TrackCardProps) {
         actions.current.querySelector('button')?.focus();
       }}
     >
-      <button type="button" onClick={play} aria-label={actionLabel} title={actionLabel} className="grid gap-3 text-left min-w-0">
+      <button type="button" disabled={listing} onClick={play} aria-label={listing ? undefined : actionLabel} title={actionLabel} className="grid gap-3 text-left min-w-0">
         <div className="relative aspect-square overflow-hidden rounded-[var(--wl-radius-sm)] bg-spotify-elevated">
           <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-2xl font-bold text-spotify-subtext">W</span>
           {track.artworkUrl && (
             <img src={track.artworkUrl} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }}
               className="absolute inset-0 h-full w-full object-cover" />
           )}
-          <span data-current={isCurrent} className="wl-card-play absolute bottom-2 right-2 grid size-11 place-items-center rounded-full bg-spotify-green text-black shadow-lg">
+          {!listing && <span data-current={isCurrent} className="wl-card-play absolute bottom-2 right-2 grid size-11 place-items-center rounded-full bg-spotify-green text-black shadow-lg">
             {isActive ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}
-          </span>
+          </span>}
         </div>
         <span className="grid min-w-0 gap-1">
           <span className={`wl-card-title truncate text-sm font-bold ${isCurrent ? 'text-spotify-green' : 'text-spotify-text'}`}>{track.title}</span>
           <span className="truncate text-xs text-spotify-subtext">{track.artistName}</span>
-          {track.license && <span className="truncate text-xs text-spotify-subtext">{track.license}</span>}
+          {(listing || track.license) && <span className="truncate text-xs text-spotify-subtext">{listing ? 'Catalog only' : track.license}</span>}
         </span>
       </button>
       <details ref={actions} onToggle={event => { if (event.currentTarget.open) setDestinations(getUserPlaylists()); }} className="absolute right-2 top-4 z-10 w-[calc(100%-1rem)] max-w-36 pointer-events-none" onBlur={event => {
@@ -78,7 +80,7 @@ export default function TrackCard({ track, queue }: TrackCardProps) {
           <MoreHorizontal size={17} />
         </summary>
         <div className="absolute right-0 top-10 grid w-full pointer-events-auto rounded-lg border border-spotify-border bg-spotify-card p-1 text-xs text-spotify-text shadow-xl">
-          <button type="button" className="rounded p-2 text-left hover:bg-spotify-hover" onClick={() => {
+          {!listing && <button type="button" className="rounded p-2 text-left hover:bg-spotify-hover" onClick={() => {
             addToQueue(track);
             dismissActions();
             if (!currentTrack && window.matchMedia('(max-width: 767px)').matches) {
@@ -86,7 +88,7 @@ export default function TrackCard({ track, queue }: TrackCardProps) {
             } else {
               notify('Added to queue');
             }
-          }}>Add to queue</button>
+          }}>Add to queue</button>}
           {destinations.length > 0 && <label className="grid min-w-0 gap-1 p-2">Add to playlist
             <select aria-label="Choose playlist" className="min-w-0 rounded bg-spotify-base p-1" value="" onChange={event=>{
               const saved=addTrackToExistingPlaylist(event.target.value,track);

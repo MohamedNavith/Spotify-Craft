@@ -385,7 +385,7 @@ button, a, input, select, [role="button"] {
   overflow:hidden; border-radius:24px;
   padding:clamp(32px,4vw,90px);
   display:flex; flex-direction:column;
-  background:#15112f center 60%/cover;
+  background:#15112f var(--desktop-poster) center 60%/cover;
   isolation:isolate;
 }
 .wl-poster:before {content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(#110e2477,transparent 62%,#100e21cc)}
@@ -441,7 +441,7 @@ button, a, input, select, [role="button"] {
 .wl-shell .wl-route {min-width:0}
 @media (max-width:900px) {
   .wl-entry {display:block}
-  .wl-poster {position:relative;top:0;margin:12px;height:clamp(132px,25vh,245px);padding:20px;background-position:45% 54%;border-radius:18px}
+  .wl-poster {background-image:var(--mobile-poster);position:relative;top:0;margin:12px;height:clamp(132px,25vh,245px);padding:20px;background-position:45% 54%;border-radius:18px}
   .wl-poster:before {background:linear-gradient(90deg,#110d23cc,transparent 95%)}
   .wl-wordmark {font-size:1.17rem;gap:7px}
   .wl-wordmark svg {width:26px;height:26px}
@@ -468,4 +468,16 @@ button, a, input, select, [role="button"] {
 }
 @media (prefers-reduced-motion:reduce) {
   *, *:before,*:after {animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+.wl-home-content {display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(20px,2.5vw,36px);padding:clamp(14px,2.3vw,38px);margin:auto;max-width:1520px}
+.wl-home-link,.wl-collection-tile {display:flex;align-items:center;gap:12px;font-weight:650;font-size:.93rem;background:rgb(var(--wl-surface-3));border-radius:12px;overflow:hidden;padding:12px;min-height:56px}
+.wl-home-link svg {color:rgb(var(--wl-accent));flex:none}
+.wl-home-link:hover,.wl-collection-tile:hover {box-shadow:inset 0 0 0 1px currentColor}
+.wl-collection-tile {padding:0 10px 0 0;line-height:1.2}
+.wl-collection-tile img {height:74px;width:72px;object-fit:cover;flex:none}
+.wl-covers {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,45%),1fr));gap:10px}
+@media(max-width:480px) {
+  .wl-home-link,.wl-collection-tile {font-size:.81rem;gap:8px}
+  .wl-collection-tile img {width:33%;height:84px}
+  .wl-studio button {width:48px;height:48px}
 }

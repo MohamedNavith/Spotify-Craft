@@ -15,44 +15,52 @@ import StreamingQualityModal from './StreamingQualityModal';
 import TopBar from './TopBar';
 import VerciExperience from './VerciExperience';
 
-export default function PlayerShell({children}: {children: React.ReactNode}) {
-  return <>
-        <a href="#main-content" className="wl-skip">Skip to content</a>
+export default function PlayerShell({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <a href="#main-content" className="wl-skip">
+        Skip to content
+      </a>
 
-        <TopBar />
+      <TopBar />
 
-        <div className="relative flex-1 flex overflow-hidden min-h-0 px-2 pb-2 gap-2">
-          <Sidebar />
+      <div className="relative flex-1 flex overflow-hidden min-h-0 px-2 pb-2 gap-2">
+        <Sidebar />
 
-          <main id="main-content" tabIndex={-1} className="wl-main wl-workspace wl-scroll min-w-0 flex-1 overflow-y-auto flex flex-col relative">
-            {children}
-          </main>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="wl-main wl-workspace wl-scroll min-w-0 flex-1 overflow-y-auto flex flex-col relative"
+        >
+          {children}
+        </main>
 
-          <NowPlayingPanel />
-        </div>
+        <NowPlayingPanel />
+      </div>
 
-        <PlayerBar />
+      <PlayerBar />
 
-        <MobileBottomNav />
+      <MobileBottomNav />
 
-        <VerciExperience />
+      <VerciExperience />
 
-        <DynamicIsland />
+      <DynamicIsland />
 
-        <ShareModal />
+      <ShareModal />
 
-        <SleepTimerModal />
+      <SleepTimerModal />
 
-        <DiscordBotModal />
+      <DiscordBotModal />
 
-        <StreamingQualityModal />
+      <StreamingQualityModal />
 
-        <CreateSheetModal />
+      <CreateSheetModal />
 
-        <BackButtonManager />
+      <BackButtonManager />
 
-        <AudioEngine />
+      <AudioEngine />
 
-        <AppUpdateChecker />
-  </>;
+      <AppUpdateChecker />
+    </>
+  );
 }
