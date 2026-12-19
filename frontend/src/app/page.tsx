@@ -1,5 +1,7 @@
 'use client';
 
+import { scopedKey, savePreference } from '../lib/preferences';
+import { originals } from '../lib/studio';
 import { getLikedTracks } from '../lib/userPlaylists';
 import { playlistUrl, rockAndPop } from '../lib/playlistCatalog';
 import { artistPortrait } from '../lib/artistPortrait';
@@ -88,7 +90,6 @@ const POPULAR_ARTISTS_CATALOG: PopularArtistItem[] = [
 export default function HomePage() {
   const router = useRouter();
   const [greeting, setGreeting] = useState('Good evening');
-  const [activeCategory, setActiveCategory] = useState<'all' | 'music' | 'podcasts'>('all');
   const [topHits, setTopHits] = useState<UnifiedTrack[]>(CURATED_OFFICIAL_HITS.todayTopHits);
   const [bollywood, setBollywood] = useState<UnifiedTrack[]>(CURATED_OFFICIAL_HITS.bollywoodHits);
   const [global50, setGlobal50] = useState<UnifiedTrack[]>(CURATED_OFFICIAL_HITS.global50);
@@ -126,46 +127,15 @@ export default function HomePage() {
     else if (hour < 18) setGreeting('Good afternoon');
     else setGreeting('Good evening');
 
-    // Fetch fresh live tracks from the official studio master catalog
-    async function loadFreshOfficial() {
-      try {
-        const [freshPop, freshBollywood, freshGlobal, freshLoFi] = await Promise.allSettled([
-          searchOfficialMusic('Taylor Swift Bruno Mars Billie Eilish Sabrina Carpenter', 12),
-          searchOfficialMusic('Arijit Singh Anirudh Ravichander Bad Newz', 12),
-          searchOfficialMusic('Kendrick Lamar Coldplay Harry Styles Dua Lipa', 12),
-          searchOfficialMusic('Lofi Study Beats Chillhop', 12),
-        ]);
-
-        if (freshPop.status === 'fulfilled' && freshPop.value.length > 0) {
-          setTopHits(freshPop.value);
-        }
-        if (freshBollywood.status === 'fulfilled' && freshBollywood.value.length > 0) {
-          setBollywood(freshBollywood.value);
-        }
-        if (freshGlobal.status === 'fulfilled' && freshGlobal.value.length > 0) {
-          setGlobal50(freshGlobal.value);
-        }
-        if (freshLoFi.status === 'fulfilled' && freshLoFi.value.length > 0) {
-          setChillLoFi(freshLoFi.value);
-        }
-      } catch (err) {
-        // Fallback already pre-loaded via CURATED_OFFICIAL_HITS
-      }
-    }
-
-    loadFreshOfficial();
-
     // Load user's favorite artists and query custom recommendations
     try {
-      const saved = localStorage.getItem('wavelength_favorite_artists');
+      const saved = localStorage.getItem(scopedKey('wavelength_favorite_artists'));
       const list = saved ? JSON.parse(saved) : ['Taylor Swift', 'Arijit Singh', 'Bruno Mars', 'Anirudh Ravichander'];
       if (Array.isArray(list) && list.length > 0) {
         setFavArtistNames(list);
-        searchOfficialMusic(list.slice(0, 3).join(' '), 12).then((tracks) => {
-          if (tracks && tracks.length > 0) {
-            setFavTracks(tracks);
-          }
-        }).catch(() => {});
+        setFavTracks(Object.values(CURATED_OFFICIAL_HITS).flat().filter(track =>
+          list.some(name => typeof name === 'string' && track.artistName.includes(name))
+        ).slice(0,12));
       }
     } catch {}
   }, []);
@@ -233,20 +203,11 @@ export default function HomePage() {
   return (
     <div className="flex flex-col min-h-full pb-16 relative overflow-hidden wl-home">
       <div className="p-6 flex flex-col gap-6">
-        {/* Category Pills */}
-        <div className="flex items-center gap-2 sticky top-0 py-2 -mt-2 bg-spotify-base/80 backdrop-blur-md z-20">
-          {(['all', 'music', 'podcasts'] as const).map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setActiveCategory(cat)}
-              className={`px-4 py-1.5 rounded-full text-sm font-bold capitalize transition-colors ${
-                activeCategory === cat
-                  ? 'bg-white text-black'
-                  : 'bg-spotify-elevated hover:bg-spotify-hover text-white'
-              }`}
-            >
-              {cat}
-            </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {Object.entries({ '/library': 'Library', '/history': 'History', '/podcasts': 'Podcasts' }).map(([href, name]) => (
+            <Link key={href} href={href} className="px-4 py-3 rounded-full text-sm font-bold bg-spotify-elevated hover:bg-spotify-hover text-white">
+              {name}
+            </Link>
           ))}
         </div>
 
@@ -255,7 +216,15 @@ export default function HomePage() {
           {greeting}
         </h1>
 
-        {/* Spotify 6-Item Quick Play Grid */}
+        <section className="wl-studio" aria-label="Wavelength Originals" style={{ backgroundImage: 'linear-gradient(90deg, #131128f5, #181130aa 45%, transparent),url('+originals[0].artworkUrl+')' }}>
+          <button onClick={()=>setTrack(originals[0],originals,0)} aria-label="Play Night Signals"><Play size={25} fill="currentColor"/></button>
+          <div><span className="text-xs uppercase tracking-widest font-bold">Wavelength Originals</span>
+            <strong>Night Signals</strong>
+            <Link href={playlistUrl('night-signals')}>Explore 3 tracks →</Link>
+          </div>
+        </section>
+        <p className="text-sm text-spotify-subtext">Catalog listings may have no playable stream. <Link className="underline" href="/upload">Play your own files</Link></p>
+
         <div className="wl-quick-grid wl-stagger grid gap-2 md:gap-3">
           {quickTiles.map((tile, idx) => (
             <div
@@ -528,7 +497,7 @@ export default function HomePage() {
                   Mithoon • Ankit Tiwari • Jeet Gannguli • Arijit Singh
                 </p>
                 <span className="text-[11px] text-white/60 mt-1">
-                  9 Songs • Full Master Audio &amp; Synchronized Lyrics
+                  Explore the album
                 </span>
               </div>
             </div>
@@ -683,11 +652,11 @@ export default function HomePage() {
                 Today&apos;s Top Hits
               </h2>
               <p className="text-spotify-subtext text-xs">
-                Official Studio Masters &middot; Chart-topping songs by Bruno Mars, Billie Eilish, Sabrina Carpenter &amp; more
+                Catalog picks &middot; Chart-topping songs by Bruno Mars, Billie Eilish, Sabrina Carpenter &amp; more
               </p>
             </div>
             <span className="text-xs font-semibold text-spotify-green uppercase tracking-wider bg-spotify-green/10 px-2.5 py-1 rounded-full">
-              Official Master
+              Catalog
             </span>
           </div>
 
@@ -733,7 +702,7 @@ export default function HomePage() {
               </p>
             </div>
             <span className="text-xs font-semibold text-spotify-green uppercase tracking-wider bg-spotify-green/10 px-2.5 py-1 rounded-full">
-              Lossless AAC
+              Discovery
             </span>
           </div>
 
@@ -752,7 +721,7 @@ export default function HomePage() {
                 Chill &amp; Lo-Fi Study Beats
               </h2>
               <p className="text-spotify-subtext text-xs">
-                Lofi Records official master study &amp; focus sessions
+                Lofi Records study &amp; focus sessions
               </p>
             </div>
             <span className="text-xs font-semibold text-spotify-green uppercase tracking-wider bg-spotify-green/10 px-2.5 py-1 rounded-full">
@@ -777,7 +746,7 @@ export default function HomePage() {
               </span>
             </div>
             <p className="text-[11px] text-spotify-subtext text-center md:text-left">
-              ALAC/FLAC 24-bit/192kHz Hi-Res Lossless Audio &bull; Fluid Touch Gestures &bull; Synced Lyrics
+              Personal playlists &bull; Local playback &bull; Lyrics where available
             </p>
           </div>
 
@@ -789,7 +758,7 @@ export default function HomePage() {
             <a href="https://github.com/MohamedNavith/Spotify-Craft/releases/latest" target="_blank" rel="noopener noreferrer" className="hover:text-spotify-green transition-colors">
               Windows PC (.exe)
             </a>
-            <a href="https://discord.com/oauth2/authorize?client_id=1563521762656780299&permissions=8&scope=bot%20applications.commands" target="_blank" rel="noopener noreferrer" className="hover:text-[#5865F2] transition-colors">
+            <a href="https://discord.com/oauth2/authorize?client_id=1563521762656780299&permissions=3148800&scope=bot%20applications.commands" target="_blank" rel="noopener noreferrer" className="hover:text-[#5865F2] transition-colors">
               Discord Bot
             </a>
             <a href="https://github.com/MohamedNavith/Spotify-Craft" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">

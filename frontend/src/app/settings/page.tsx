@@ -1,5 +1,6 @@
 'use client';
 
+import { scopedKey, savePreference } from '../../lib/preferences';
 import { artistPortrait } from '../../lib/artistPortrait';
 
 import { Check, Download, Heart, Info, Music, Plus, RefreshCw, Settings, Sparkles, Trash2, UserCheck, X } from 'lucide-react';
@@ -103,14 +104,14 @@ export default function SettingsPage() {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('wavelength_favorite_artists');
+      const saved = localStorage.getItem(scopedKey('wavelength_favorite_artists'));
       if (saved) {
         setFavoriteArtists(JSON.parse(saved));
       } else {
         // Default favorites
         const defaults = ['Taylor Swift', 'Arijit Singh', 'Bruno Mars', 'Anirudh Ravichander'];
         setFavoriteArtists(defaults);
-        localStorage.setItem('wavelength_favorite_artists', JSON.stringify(defaults));
+        savePreference('wavelength_favorite_artists', JSON.stringify(defaults));
       }
     } catch {}
   }, []);
@@ -121,7 +122,7 @@ export default function SettingsPage() {
       : [...favoriteArtists, name];
 
     setFavoriteArtists(updated);
-    localStorage.setItem('wavelength_favorite_artists', JSON.stringify(updated));
+    savePreference('wavelength_favorite_artists', JSON.stringify(updated));
     window.dispatchEvent(new CustomEvent('wavelength_favorites_updated'));
   };
 
@@ -132,7 +133,7 @@ export default function SettingsPage() {
 
     const updated = [...favoriteArtists, name];
     setFavoriteArtists(updated);
-    localStorage.setItem('wavelength_favorite_artists', JSON.stringify(updated));
+    savePreference('wavelength_favorite_artists', JSON.stringify(updated));
     setCustomArtistInput('');
     window.dispatchEvent(new CustomEvent('wavelength_favorites_updated'));
   };
@@ -381,7 +382,7 @@ export default function SettingsPage() {
                 )}
               </div>
               <p className="text-xs text-spotify-subtext mt-1">
-                24-bit/192kHz Hi-Res Lossless Audio &bull; Gesture Navigation &bull; Dynamic Island &bull; Synced Karaoke Lyrics
+                Local playback &bull; Gesture navigation &bull; Lyrics where available
               </p>
             </div>
 

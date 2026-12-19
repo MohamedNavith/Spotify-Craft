@@ -14,10 +14,33 @@ export async function searchTracks(
   query: string,
   limit = 20,
   reportFailure = false,
+  signal?: AbortSignal,
 ): Promise<UnifiedSearchResult> {
-  // Strategy 1: Try official client-side catalog first for real composer/artist songs
+  // If a custom backend is configured, attempt backend search
+  if (API_BASE) {
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/search?q=${encodeURIComponent(query)}&limit=${limit}`, {signal},
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.tracks && data.tracks.length > 0) {
+          return data;
+        }
+      }
+    } catch {
+      // Backend offline, fallback to Jamendo
+    }
+  }
+
+  signal?.throwIfAborted();
+  const catalog = process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID
+    ? await searchJamendoDirect(query,limit,false,signal) : null;
+  signal?.throwIfAborted();
+  if (catalog?.tracks.length) return catalog;
+  // Fall back to catalog metadata only.
   try {
-    const officialTracks = await searchOfficialMusic(query, limit);
+    const officialTracks = await searchOfficialMusic(query, limit, signal);
     if (officialTracks && officialTracks.length > 0) {
       return {
         provider: 'official',
@@ -31,25 +54,9 @@ export async function searchTracks(
     console.warn('Client-side official search error:', err);
   }
 
-  // Strategy 2: If a custom backend is configured, attempt backend search
-  if (API_BASE) {
-    try {
-      const res = await fetch(
-        `${API_BASE}/api/search?q=${encodeURIComponent(query)}&limit=${limit}`,
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.tracks && data.tracks.length > 0) {
-          return data;
-        }
-      }
-    } catch {
-      // Backend offline, fallback to Jamendo
-    }
-  }
-
-  // Strategy 3: Jamendo fallback
-  return searchJamendoDirect(query, limit, reportFailure);
+  signal?.throwIfAborted();
+  if (reportFailure && !catalog) throw new Error('No connected catalog');
+  return catalog || {provider: 'official', tracks: [], albums: [], artists: [], totalResults: 0};
 }
 
 export async function getTrack(id: string): Promise<UnifiedTrack> {
@@ -58,9 +65,9 @@ export async function getTrack(id: string): Promise<UnifiedTrack> {
   return res.json();
 }
 
-export async function getPlayback(id: string): Promise<UnifiedPlayback> {
+export async function getPlayback(id: string, signal?: AbortSignal, quality?: string): Promise<UnifiedPlayback> {
   const res = await fetch(
-    `${API_BASE}/api/tracks/${encodeURIComponent(id)}/playback`,
+    `${API_BASE}/api/tracks/${encodeURIComponent(id)}/playback?quality=${quality || 'none'}`, {signal},
   );
   if (!res.ok) throw new Error('Failed to get playback stream');
   return res.json();
@@ -95,13 +102,15 @@ async function searchJamendoDirect(
   query: string,
   limit: number,
   reportFailure: boolean,
+  signal?: AbortSignal,
 ): Promise<UnifiedSearchResult> {
   try {
-    const clientId = process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID || '17ed92bf';
+    const clientId = process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID;
+    if (!clientId) throw new Error('Jamendo catalog is not configured');
     const res = await fetch(
       `https://api.jamendo.com/v3.0/tracks/?client_id=${clientId}&format=json&limit=${limit}&namesearch=${encodeURIComponent(
         query,
-      )}&include=musicinfo&order=popularity_total`,
+      )}&include=musicinfo&order=popularity_total&audioformat=mp32`, {signal},
     );
     if (!res.ok) throw new Error('Song catalog unavailable');
     const data = await res.json();
@@ -123,7 +132,7 @@ async function searchJamendoDirect(
       audioDownloadAllowed: raw.audiodownload_allowed === true,
       license: raw.license_ccurl || 'Creative Commons',
       licenseUrl: raw.license_ccurl,
-      audioQuality: '192kbps (MP3)',
+
       explicit: false,
       year: raw.releasedate ? new Date(raw.releasedate).getFullYear() : null,
       genres: raw.musicinfo?.tags?.genres || [],

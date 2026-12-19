@@ -10,8 +10,7 @@ const options: { id: StreamingQuality; title: string; subtitle: string }[] = [
   { id: 'none', title: 'Automatic', subtitle: 'Use the default stream' },
   { id: 'high-efficiency', title: 'High Efficiency', subtitle: 'Use less mobile data' },
   { id: 'high-quality', title: 'High Quality', subtitle: 'Prefer a higher bitrate' },
-  { id: 'lossless', title: 'Lossless', subtitle: 'Request lossless audio when available' },
-  { id: 'hi-res-lossless', title: 'Hi-Res Lossless', subtitle: 'Request the highest available resolution' },
+  { id: 'lossless', title: 'Lossless', subtitle: 'Request FLAC where available' },
 ];
 
 export function QualityOptions() {
@@ -44,7 +43,7 @@ export function QualityOptions() {
         ))}
       </div>
       <p className="text-sm leading-relaxed text-spotify-subtext">
-        This preference applies to supported streams. The provider and your device determine playback quality.
+        Applies to the next supported track. Jamendo can supply alternate formats when configured. The provider and your device determine playback quality.
         Local files and downloads keep their original format.
       </p>
       {currentTrack && (

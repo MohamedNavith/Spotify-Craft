@@ -1,5 +1,6 @@
 'use client';
 
+import { originals } from '../../lib/studio';
 import { Mic, Pause, Play } from 'lucide-react';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 
@@ -59,16 +60,16 @@ export default function PodcastsPage() {
     if (currentTrack?.id === `podcast:${ep.id}`) return togglePlay();
     setTrack({
       id: `podcast:${ep.id}`,
-      provider: 'jamendo',
+      provider: 'local',
       audioDownloadAllowed: false,
       providerTrackId: ep.id,
       title: ep.title,
       artistName: pod.host,
       albumName: pod.title,
-      duration: ep.duration,
-      streamUrl: 'https://prod-1.storage.jamendo.com/?trackid=241&format=mp31',
+      duration: originals[0].duration,
+      streamUrl: originals[0].streamUrl,
       streamFormat: 'mp3',
-      license: 'Podcast Free Distribution License',
+      license: 'Wavelength original',
       explicit: false,
     });
   };
@@ -79,7 +80,7 @@ export default function PodcastsPage() {
         <div>
           <h1 className="text-3xl font-extrabold text-white">Podcasts & Shows</h1>
           <p className="text-spotify-subtext text-sm mt-1">
-            Explore sample shows. Episode controls play a shared audio preview.
+            Explore sample shows. Episode controls play Afterglow by Wavelength.
           </p>
         </div>
 

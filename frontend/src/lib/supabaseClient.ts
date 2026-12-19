@@ -93,3 +93,11 @@ export function getSupabaseClient(): SupabaseClient | null {
   });
   return cachedClient;
 }
+
+// A network error during revocation must not restore the session on reload.
+export async function forgetLocalSession() {
+  const cfg = getCloudConfig();
+  if (!cfg) return;
+  const key = 'sb-' + new URL(cfg.url).hostname.split('.')[0] + '-auth-token';
+  await Promise.all(['','-code-verifier','-user'].map(suffix => electronAwareStorage.removeItem(key + suffix)));
+}

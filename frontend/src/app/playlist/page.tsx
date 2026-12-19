@@ -270,11 +270,11 @@ function Collection({ id }: { id: string }) {
                   : setTrack(track, tracks, index)
               }
               aria-label={
-                (playingList && queueIndex === index ? 'Pause ' : 'Play ') + track.title
+                (playingList && queueIndex === index ? 'Pause ' : 'Play ') + track.title + ' ' + track.artistName
               }
               aria-current={activeQueue && queueIndex === index ? 'true' : undefined}
             >
-              <span className="w-6 text-xs text-spotify-subtext">{index + 1}</span>
+              <span aria-hidden="true" className="w-6 text-xs text-spotify-subtext">{index + 1}</span>
               <span className="min-w-0">
                 <strong
                   className={

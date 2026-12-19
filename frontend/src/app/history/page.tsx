@@ -1,5 +1,6 @@
 'use client';
 
+import { scopedKey, savePreference } from '../../lib/preferences';
 import Link from 'next/link';
 import { Clock, Play, Trash2 } from 'lucide-react';
 import TrackCard from '../../components/TrackCard';
@@ -9,7 +10,7 @@ export default function HistoryPage() {
   const { history, setTrack } = usePlayerStore();
 
   const handleClearHistory = () => {
-    localStorage.removeItem('wavelength_listening_history');
+    localStorage.removeItem(scopedKey('wavelength_listening_history'));
     usePlayerStore.setState({history: []});
   };
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { syncPreferences } from '../lib/preferences';
 import { flushCloudOutbox } from '../lib/cloudLibrary';
 import { useAuthStore } from '../stores/useAuthStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
@@ -12,10 +13,10 @@ export default function InterfaceEffects() {
   const [message, setMessage] = useState('');
 
   useEffect(() => {
-    void useAuthStore.getState().initialize();
+
     const onOnline = () => {
       const uid = useAuthStore.getState().user?.id;
-      if (uid) void flushCloudOutbox(uid);
+      if (uid) { void flushCloudOutbox(uid); void syncPreferences(uid); }
     };
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);

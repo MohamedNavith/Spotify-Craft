@@ -1,10 +1,13 @@
+import { syncPreferences } from '../lib/preferences';
+import { usePlayerStore } from './usePlayerStore';
+import { useEqualizer } from '../lib/equalizer';
 import { create } from 'zustand';
 import {
   clearCloudSyncStateOnSignOut,
   fetchCloudLibrary,
   flushCloudOutbox,
 } from '../lib/cloudLibrary';
-import { getCloudConfig, getSupabaseClient } from '../lib/supabaseClient';
+import { forgetLocalSession, getCloudConfig, getSupabaseClient } from '../lib/supabaseClient';
 import {
   purgeAccountLocalCache,
   setActiveLibraryScope,
@@ -68,6 +71,21 @@ const RESEND_COOLDOWN_MS = 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
 
 let authSubscriptionBound = false;
+let generation = 0;
+let hydration: { id: string; promise: Promise<UserProfile> } | null = null;
+
+function resetAccount() {
+  generation++;
+  hydration = null;
+  const previous = lastLoadedUid;
+  lastLoadedUid = null;
+  if (previous) purgeAccountLocalCache(previous);
+  clearCloudSyncStateOnSignOut(previous);
+  setActiveLibraryScope(null);
+  usePlayerStore.setState(usePlayerStore.getInitialState(), true);
+  useEqualizer.setState(useEqualizer.getInitialState(), true);
+  if (typeof navigator !== 'undefined' && navigator.mediaSession) navigator.mediaSession.metadata = null;
+}
 let lastLoadedUid: string | null = null;
 
 function mapUserProfile(
@@ -102,14 +120,27 @@ function mapUserProfile(
   };
 }
 
-async function hydrateAuthenticatedSession(
+function hydrateAuthenticatedSession(user: Parameters<typeof loadProfile>[0], fallback?: string) {
+  if (hydration?.id === user.id) return hydration.promise;
+  if (lastLoadedUid && lastLoadedUid !== user.id) resetAccount();
+  const stamp = generation;
+  lastLoadedUid = user.id;
+  const promise = loadProfile(user, fallback, stamp).finally(() => {
+    if (generation === stamp) hydration = null;
+  });
+  hydration = { id:user.id, promise };
+  return promise;
+}
+
+async function loadProfile(
   authUser: {
     id: string;
     email?: string | null;
     created_at?: string;
     user_metadata?: Record<string, unknown>;
   },
-  fallbackUsername?: string,
+  fallbackUsername: string | undefined,
+  stamp: number,
 ): Promise<UserProfile> {
   const client = getSupabaseClient();
   let dbProfile: {
@@ -143,12 +174,15 @@ async function hydrateAuthenticatedSession(
   }
 
   const profile = mapUserProfile(authUser, dbProfile);
+  if (stamp !== generation) throw new Error("Session changed");
   setActiveLibraryScope(profile.id);
   lastLoadedUid = profile.id;
 
   // Never overwrite cloud with an empty new install: pull authoritative cloud library first.
-  await fetchCloudLibrary(profile.id);
+  await Promise.all([fetchCloudLibrary(profile.id), syncPreferences(profile.id, true)]);
+  if (stamp !== generation) throw new Error('Session changed');
   await flushCloudOutbox(profile.id);
+  if (stamp !== generation) throw new Error('Session changed');
   return profile;
 }
 
@@ -181,40 +215,43 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     if (!authSubscriptionBound) {
       authSubscriptionBound = true;
-      client.auth.onAuthStateChange(async (event, session) => {
-        if (event === 'SIGNED_OUT' || !session?.user) {
-          const prevUid = lastLoadedUid;
-          lastLoadedUid = null;
-          clearCloudSyncStateOnSignOut(prevUid);
-          setActiveLibraryScope(null);
-          set({ user: null, isAuthenticated: false, isLoading: false });
-          return;
-        }
-        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+      // Supabase holds a lock while notifying listeners. Never await another auth
+      // or database request in this callback. The form owns the OTP exchange.
+      client.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_OUT') {
+          resetAccount();
+          set({ user:null, isAuthenticated:false, isLoading:false, isProfileModalOpen:false, pendingOtp:null });
+        } else if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user) {
           if (lastLoadedUid && lastLoadedUid !== session.user.id) {
-            purgeAccountLocalCache(lastLoadedUid);
-            clearCloudSyncStateOnSignOut(lastLoadedUid);
+            resetAccount();
+            set({user:null,isAuthenticated:false,isLoading:true,isProfileModalOpen:false,pendingOtp:null});
           }
-          if (lastLoadedUid !== session.user.id) {
-            const profile = await hydrateAuthenticatedSession(session.user);
-            set({ user: profile, isAuthenticated: true, isLoading: false });
-          }
+          const stamp = generation;
+          setTimeout(() => {
+            if (generation === stamp && !lastLoadedUid && !get().pendingOtp) void get().initialize();
+          }, 0);
         }
       });
     }
 
+    const stamp = generation;
     try {
       const { data, error } = await client.auth.getSession();
+      if (stamp !== generation) return;
       if (error || !data.session?.user) {
-        setActiveLibraryScope(null);
-        set({ user: null, isAuthenticated: false, isLoading: false });
+        set({ user:null, isAuthenticated:false, isLoading:false });
         return;
       }
-      const profile = await hydrateAuthenticatedSession(data.session.user);
-      set({ user: profile, isAuthenticated: true, isLoading: false });
+      // A cached browser session is not proof of a current authenticated identity.
+      const verified = await client.auth.getUser();
+      if (stamp !== generation) return;
+      if (verified.error || verified.data.user?.id !== data.session.user.id) throw new Error('Session expired');
+      const profile = await hydrateAuthenticatedSession(verified.data.user);
+      if (stamp === generation) set({ user:profile, isAuthenticated:true, isLoading:false });
     } catch {
-      setActiveLibraryScope(null);
-      set({ user: null, isAuthenticated: false, isLoading: false });
+      if (stamp !== generation) return;
+      resetAccount();
+      set({ user:null, isAuthenticated:false, isLoading:false });
     }
   },
 
@@ -328,7 +365,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const cleanCode = code.replace(/\s+/g, '');
     const pending = get().pendingOtp;
 
-    if (!cleanCode || cleanCode.length < 6) {
+    if (!/^\d{6}$/.test(cleanCode)) {
       return { success: false, message: 'Enter the 6-digit verification code.' };
     }
     if (pending && pending.email === cleanEmail) {
@@ -540,7 +577,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const cleanCode = code.replace(/\s+/g, '');
     const pending = get().pendingOtp;
 
-    if (!cleanCode || cleanCode.length < 6) {
+    if (!/^\d{6}$/.test(cleanCode)) {
       return { success: false, message: 'Enter the 6-digit password reset code.' };
     }
     if (!newPassword || newPassword.length < 8) {
@@ -584,6 +621,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     const { error: updateErr } = await client.auth.updateUser({ password: newPassword });
     if (updateErr) {
+      await client.auth.signOut({scope: 'local'});
       return { success: false, message: updateErr.message };
     }
 
@@ -628,14 +666,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
-    const currentId = get().user?.id || lastLoadedUid;
     const client = getSupabaseClient();
-    if (currentId) {
-      purgeAccountLocalCache(currentId);
-    }
-    clearCloudSyncStateOnSignOut(currentId);
-    lastLoadedUid = null;
-    setActiveLibraryScope(null);
+    resetAccount();
     set({
       user: null,
       isAuthenticated: false,
@@ -644,8 +676,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       pendingOtp: null,
     });
     try {
-      await client?.auth.signOut();
-    } catch {}
+      const result = await client?.auth.signOut({scope:'local'});
+      if (result?.error) await forgetLocalSession();
+    } catch { await forgetLocalSession(); }
   },
 
   deleteAccount: async (confirmationText) => {
@@ -685,20 +718,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       };
     }
 
-    purgeAccountLocalCache(user.id);
-    clearCloudSyncStateOnSignOut(user.id);
-    lastLoadedUid = null;
-    setActiveLibraryScope(null);
+    await get().logout();
     try {
-      await client.auth.signOut({ scope: 'local' });
-    } catch {}
-    set({
-      user: null,
-      isAuthenticated: false,
-      isLoading: false,
-      isProfileModalOpen: false,
-      pendingOtp: null,
-    });
+      for (const key of Object.keys(localStorage)) {
+        if (key.endsWith(':' + user.id) && /^(pending:)?(wavelength|wl_)/.test(key)) localStorage.removeItem(key);
+      }
+      indexedDB.deleteDatabase('wavelength_offline_db:' + user.id);
+    } catch { /* Private storage may be disabled. */ }
     return { success: true };
   },
 
