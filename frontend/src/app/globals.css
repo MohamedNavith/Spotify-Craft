@@ -471,7 +471,7 @@ button, a, input, select, [role="button"] {
 }
 .wl-home-content {display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(20px,2.5vw,36px);padding:clamp(14px,2.3vw,38px);margin:auto;max-width:1520px}
 .wl-home-link,.wl-collection-tile {display:flex;align-items:center;gap:12px;font-weight:650;font-size:.93rem;background:rgb(var(--wl-surface-3));border-radius:12px;overflow:hidden;padding:12px;min-height:56px}
-.wl-home-link svg {color:rgb(var(--wl-accent));flex:none}
+.wl-home-link svg {color:rgb(var(--wl-accent-ink));flex:none}
 .wl-home-link:hover,.wl-collection-tile:hover {box-shadow:inset 0 0 0 1px currentColor}
 .wl-collection-tile {padding:0 10px 0 0;line-height:1.2}
 .wl-collection-tile img {height:74px;width:72px;object-fit:cover;flex:none}
