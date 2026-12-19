@@ -1,6 +1,7 @@
 import { UnifiedTrack } from '../types';
 import { getSupabaseClient } from './supabaseClient';
 import {
+  getActiveLibraryScope,
   getGuestLibrarySnapshot,
   getLikedTracksForScope,
   getUserPlaylistsForScope,
@@ -85,7 +86,8 @@ let currentState: CloudSyncState = {
 };
 
 const listeners = new Set<(state: CloudSyncState) => void>();
-let flushPromise: Promise<void> | null = null;
+const flushes = new Map<string, Promise<void>>();
+let generation = 0;
 
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message) return err.message;
@@ -217,7 +219,11 @@ export async function fetchCloudLibrary(userId: string): Promise<{ ok: boolean; 
 
   emit({ status: 'syncing', error: null });
   try {
+    const stamp = generation;
     const { data, error } = await client.rpc('get_cloud_library');
+    if (stamp !== generation || userId !== getActiveLibraryScope() || (data?.profile?.id && data.profile.id !== userId))
+      return {ok:false,error:'Account changed'};
+    if (readOutbox(userId).length) return {ok:false,error:'Pending local changes'};
     if (error) throw error;
 
     const normalizeTrack = (raw: unknown): UnifiedTrack => {
@@ -383,8 +389,12 @@ async function applyOpRemotely(op: CloudMutationOp): Promise<{
 }
 
 export async function flushCloudOutbox(userId: string): Promise<void> {
-  if (flushPromise) return flushPromise;
-  flushPromise = (async () => {
+  if (userId !== getActiveLibraryScope()) return;
+  const existing = flushes.get(userId);
+  if (existing) return existing;
+  const stamp = generation;
+  const current = () => userId === getActiveLibraryScope() && generation === stamp;
+  const flushPromise = (async () => {
     const client = getSupabaseClient();
     if (!client) return;
 
@@ -397,13 +407,18 @@ export async function flushCloudOutbox(userId: string): Promise<void> {
     while (queue.length > 0) {
       const next = queue[0];
       try {
+        const session = await client.auth.getSession();
+        if (!current() || session.data.session?.user.id !== userId) return;
         const result = await applyOpRemotely(next);
-        queue = queue.slice(1);
+        if (!current()) return;
+        // Other edits may have arrived while this request was in flight.
+        queue = readOutbox(userId).filter(item => item.mutationId !== next.mutationId);
         writeOutbox(userId, queue);
         if (result.conflict || result.staleRejected) {
           hadConflict = true;
         }
       } catch (err) {
+        if (!current()) return;
         const msg = extractErrorMessage(err, 'Cloud save failed. Will retry.');
         emit({
           status: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
@@ -427,10 +442,12 @@ export async function flushCloudOutbox(userId: string): Promise<void> {
       await fetchCloudLibrary(userId);
     }
   })().finally(() => {
-    flushPromise = null;
+    if (flushes.get(userId) === flushPromise) flushes.delete(userId);
   });
-
-  return flushPromise;
+  flushes.set(userId,flushPromise);
+  await flushPromise;
+  if (current() && currentState.status === 'syncing' && readOutbox(userId).length)
+    await flushCloudOutbox(userId);
 }
 
 export function enqueueCloudMutation(userId: string, op: CloudMutationOp): void {
@@ -490,6 +507,8 @@ export async function importGuestLibraryToCloud(
 }
 
 export function clearCloudSyncStateOnSignOut(userId?: string | null) {
+  generation++;
+  flushes.clear();
   if (typeof window !== 'undefined' && userId) {
     try {
       window.localStorage.removeItem(outboxKey(userId));

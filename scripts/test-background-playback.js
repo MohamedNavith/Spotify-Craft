@@ -44,14 +44,20 @@ function tone(frequency) {
 
 async function run() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'wavelength-tab-test-'));
-  const executable = process.env.CHROME_PATH || (process.platform === 'win32'
+  // Hosted Ubuntu allows its installed Chrome sandbox. Keep the normal
+  // visibility scheduler and launch outside Playwright's automation defaults.
+  const executable = process.env.BACKGROUND_CHROME || process.env.CHROME_PATH || (process.platform === 'win32'
     ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
     : chromium.executablePath());
   const child = spawn(executable, [
-    '--headless', '--mute-audio', '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
-    '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
-  ], { windowsHide: true, stdio: 'ignore' });
+    '--headless', '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
+    '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
+  ], { windowsHide: true, stdio: ['ignore','ignore','pipe'] });
   let launchError;
+  child.stderr.on('data', data=>{
+    if (/no usable sandbox|failed to move to new namespace|FATAL/i.test(String(data)))
+      launchError = new Error('The system browser failed to start its sandbox');
+  });
   child.on('error', error => { launchError = error; });
   let browser;
   try {
@@ -72,6 +78,7 @@ async function run() {
       if (!track) return route.continue();
       return route.fulfill({ contentType: 'audio/wav', body: tone(track[1] === '1' ? 440 : 660) });
     });
+    await require('./browser-account').browserAccount(page);
     const tracks = [1, 2].map(i => ({
       id: `local:background-audio-${i}`, provider: 'local', providerTrackId: `background-audio-${i}`,
       title: `Background track ${i}`, artistName: 'Wavelength QA', duration: 4,
@@ -79,8 +86,9 @@ async function run() {
       artworkUrl: new URL('icon-192.png', root).href,
     }));
     await page.goto(root.href, { waitUntil: 'domcontentloaded' });
+    await page.locator('#main-content').waitFor();
     await page.evaluate(playlist => {
-      localStorage.setItem('wavelength_user_playlists', JSON.stringify([playlist]));
+      localStorage.setItem('wl_cloud_playlists:qa', JSON.stringify([playlist]));
     }, { id: 'background-audio', title: 'Background playback', tracks, createdAt: 0 });
     await page.goto(new URL('playlist/?id=background-audio', root).href);
     const play = page.locator('main').getByRole('button', { name: 'Play playlist', exact: true });
@@ -99,11 +107,32 @@ async function run() {
     });
     const first = await until(media, state => state.src.endsWith('-1.wav') && state.time > 0.6,
       'First track did not play');
+    // Tap the media output in a test-only graph. No second audible path.
+    await page.evaluate(async () => {
+      const audio = document.querySelector('audio');
+      const ctx = new AudioContext();
+      const analyser = ctx.createAnalyser();
+      ctx.createMediaElementSource(audio).connect(analyser).connect(ctx.destination);
+      await ctx.resume();
+      window.sample = () => {
+        const samples = new Float32Array(analyser.fftSize);
+        analyser.getFloatTimeDomainData(samples);
+        const rms = Math.sqrt(samples.reduce((sum,x)=>sum+x*x,0)/samples.length);
+        let crossings=0;
+        for(let i=1;i<samples.length;i++) if(samples[i-1]<0 && samples[i]>=0) crossings++;
+        return { rms, hz:crossings*ctx.sampleRate/samples.length, hidden:document.hidden };
+      };
+    });
+    const sample = () => page.evaluate(()=>window.sample());
+    const audible = (s,hz) => s.rms>0.02 && Math.abs(s.hz-hz)<40;
+    const tone1 = await until(sample,s=>audible(s,440),'Missing first tone');
     const other = await context.newPage();
     await other.bringToFront();
     await until(media, state => state.visibility === 'hidden', 'Player tab did not become hidden');
     const second = await until(media, state => state.src.endsWith('-2.wav') && state.time > 0.7,
       'Next track did not advance in the hidden tab');
+    const tone2 = await until(sample,s=>s.hidden && audible(s,660),'Silent or wrong hidden tone');
+    console.log('Web Audio signal', JSON.stringify({tone1,tone2}));
     await page.bringToFront();
     const restored = await until(media, state => state.visibility === 'visible' && state.volume > 0,
       'Player did not become visible with positive volume');
@@ -118,7 +147,7 @@ async function run() {
     await page.getByTitle('Exit Verci Mode (Esc)').click();
     await page.getByTitle('Mute (M)', { exact: true }).click();
     await until(media, state => state.paused, 'Repeat Off did not stop at queue end');
-    await page.getByRole('button', { name: 'Play Background track 1', exact: true }).click();
+    await page.getByRole('button', { name: /^Play Background track 1 / }).click();
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await until(media, state => state.src.endsWith('-1.wav') && state.time > 0.1 && state.volume === 0,
       'Muted first track did not restart');

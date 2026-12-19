@@ -1,97 +1,35 @@
-# Wavelength 🎧
+# Wavelength
 
-> Wavelength is a music player for the web, Android, and Windows, with a companion Discord music bot.
+A web music player with a personal library, local file playback and a queue you can edit. This branch is a **release candidate on hold**. [Review evidence and open gates](docs/final-report.md) before shipping.
 
-[![Live Web Player](https://img.shields.io/badge/Web_Player-Live_on_GitHub_Pages-1ed760.svg)](https://mohamednavith.github.io/Spotify-Craft/)
-[![Discord Bot](https://img.shields.io/badge/Discord_Bot-Add_to_Server-5865F2.svg)](https://discord.com/oauth2/authorize?client_id=1563521762656780299&permissions=8&scope=bot%20applications.commands)
-[![Android APK](https://img.shields.io/badge/Android_APK-v2.1.2_Direct_Download-3DDC84.svg)](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.2/wavelength-android-flutter.apk)
-[![Windows PC](https://img.shields.io/badge/Windows_App-v2.1.2_Direct_Download-0078D6.svg)](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.2/wavelength-desktop.exe)
+[Existing website](https://mohamednavith.github.io/Spotify-Craft/) · [Published v4.0.0 builds](https://github.com/MohamedNavith/Spotify-Craft/releases/tag/v4.0.0) · [Engineering guide](AGENTS.md)
 
----
+The branch requires a verified Supabase session. Open **Night Signals** to try three original recordings, or choose **Local files** for your own audio. The catalog includes metadata-only listings. Streaming, download rights, lyrics and quality vary by provider. Browser storage is device-specific. The independent Android, Windows and bot projects have separate capabilities.
 
-## ⚡ Quick Access & 1-Click Downloads
+## Start locally
 
-| Platform | Type | Size | Description | Instant Link |
-| :--- | :--- | :--- | :--- | :--- |
-| **🌐 Web Player** | Browser App | Instant | Full Spotify-grade web experience, live everywhere with zero setup. | [▶️ **Launch Web Player**](https://mohamednavith.github.io/Spotify-Craft/) |
-| **🤖 Discord Bot** | Bot Service | 24/7 Cloud | 320kbps master audio, DSP filters (8D, Bass, Nightcore), universal links. | [➕ **Add Bot to Discord**](https://discord.com/oauth2/authorize?client_id=1563521762656780299&permissions=8&scope=bot%20applications.commands) |
-| **📱 Android APK** | Mobile App | 56.55 MiB | Offline download safeguards, optional in-app island, gestures and native media controls. | [⬇️ **Download APK**](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.2/wavelength-android-flutter.apk) |
-| **💻 Windows PC (Portable EXE)** | Desktop App | 70.78 MiB | Single-file Windows player with media key shortcuts. | [⬇️ **Download Windows EXE**](https://github.com/MohamedNavith/Spotify-Craft/releases/download/v2.1.2/wavelength-desktop.exe) |
+Use Node 22 or newer. From the repository root run the following.
 
----
+```sh
+npm ci
+npm --prefix frontend ci
+npm --prefix backend ci
+(cd backend && npx prisma generate && npm test && npm run build)
+npx playwright-core install --with-deps chromium firefox webkit
+npm run verify:web
+npm run capture:launch
+```
 
-## Interface gallery
+Verification targets Linux with Bash, Python 3, curl and GNU timeout. Install FFmpeg with ffprobe and libx264 for the campaign. This builds a local Pages export with an invalid test endpoint. Playwright intercepts test traffic in the browser. Artifacts are in qa-artifacts. The test build must never be published.
 
-![Wavelength desktop web player with personalized mixes and the library sidebar](docs/screenshots/01_desktop_home.png)
+For interactive development set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in an ignored frontend/.env.local for an authorized disposable project. Apply the reviewed Supabase migrations there and configure OTP and deletion as described in [account setup](docs/authentication-and-sync.md). Leave NEXT_PUBLIC_BASE_PATH empty for localhost or use /Spotify-Craft for a Pages export. Set NEXT_PUBLIC_JAMENDO_CLIENT_ID or NEXT_PUBLIC_API_URL only for authorized catalogs. No privileged keys belong in this file.
 
-| Artist discovery | Song and playlist search |
-| --- | --- |
-| ![Popular artists with credited performer photographs](docs/screenshots/desktop-artists.png) | ![Searching for Bruno returns tracks and playlists](docs/screenshots/03_desktop_search.png) |
+Run `npm run dev:frontend` and open http://localhost:3001/. For a real export use `NEXT_PUBLIC_BASE_PATH=/Spotify-Craft npm run build:frontend` with public configuration. The optional backend needs its own database and distinct JWT secrets. See .env.example. The static player can run without it.
 
-| Mobile home | Playlist detail |
-| --- | --- |
-| <img src="docs/screenshots/05_mobile_home.png" width="270" alt="Home shortcuts and daily mixes on a phone"> | <img src="docs/screenshots/mobile-playlist.png" width="270" alt="Today's Top Hits with its track order, play button and save action"> |
+## Player shortcuts
 
-**Windows app** · Song results for a three-letter search in the released Windows player.
+Use Space to toggle playback, Ctrl+Right or Ctrl+Left to change tracks, M to mute and / for search. Explore [testing](docs/automated-testing.md), [audio limits](docs/audio-quality-audit.md) and the [release checklist](docs/release-checklist.md).
 
-![The Windows app showing songs that match ari](docs/screenshots/windows-search.png)
+## Credits
 
-**Android APK** · The current debug build running on an Android 14 emulator.
-
-| Artist preferences | Saved playlist |
-| --- | --- |
-| <img src="docs/screenshots/android-settings.png" width="270" alt="Android artist picker showing performer portraits and corner selection badges"> | <img src="docs/screenshots/android-playlist.png" width="270" alt="An editable playlist open inside the Android app"> |
-
-The mobile web captures use a 393 × 852 CSS-pixel viewport. The Android captures are from the APK built from this source. The archived v2.0.0 APK reports version 1.4.0 (code 3). The current Android and Windows downloads are v2.1.2. Both passed automated packaging; native runtime and manufacturer-specific media controls remain unverified. Android uses the existing debug-signing configuration, so upgrade compatibility is not guaranteed. Older binaries remain available in release history.
-
-## Finding and saving playlists
-
-Search accepts partial song, artist and playlist names. Type `chi` for Chill Waves & Lo-Fi or `bol` for Bollywood collections. Use the **Playlists** filter for saved playlists, curated mixes and public Jamendo results. A playlist opens with its track list and a play button. **Save a copy to library** makes a collection editable on this device.
-
-Choose **Create Playlist** in the library to build your own. **Sync Spotify** accepts supported public links, Spotify playlist JSON exports, and song-and-artist CSV or text files. For a JSON file containing multiple playlists, choose the one you want to save. The import preview shows how many songs matched.
-
-## Playback quality
-
-Settings lets you select a preferred audio quality. The stream supplied by the provider, the output device, and the operating system determine what you hear. A quality selection alone does not verify the codec, sample rate, or bit-perfect output.
-
-### 📱 Legacy Capacitor gesture implementation (v2.0.0; not the current native Android app)
-- **Back Button & Hierarchical Modal Dismissal**: Integrated `@capacitor/app` native listener. Pressing back dismisses active sheets (Now Playing, Lyrics, Quality Modal, Queue, Equalizer), navigates back through previously viewed tabs (`router.back()`), and requires a confirmed double-press on root Home to exit the app.
-- **Deck Swipe & Isolated Scrubber**: Horizontal track skipping is scoped strictly to the central album artwork deck, eliminating conflicts with timeline seeking and volume sliders.
-- **Pull-Down Sheet Collapse**: Natural downward drag gesture from the top bar smoothly minimizes full-screen player back to floating mini player.
-- **Instant Haptic Touch Feedback**: Integrated micro-vibrations for all interactive player controls.
-
-### 🤖 Enterprise Discord Music Bot (`Wavelength#9248`)
-- **Discord voice playback**: 48kHz stereo via native `libopus` with Discord DAVE E2EE protocol support.
-- **Hardware-Level DSP Audio Suite**:
-  - `!bass` — Punchy sub-bass boost (Low / Med / High)
-  - `!8d` — Dynamic 360-degree rotating binaural spatial audio
-  - `!nightcore` — Accelerated pitch and tempo boost
-  - `!vaporwave` — Slowed + reverb aesthetic soundscape
-  - `!karaoke` — Center-channel vocal reduction
-- **Universal Link Support**: Paste any Spotify track, playlist, album, or YouTube link directly.
-- **Dedicated Request Channels (`/setup`)**: Automatically creates an interactive song request channel like Hydra/Rythm with persistent playback controls.
-- **Custom Multi-Prefix Engine**: Default `!` (e.g. `!play`, `!skip`, `!volume`), fully customizable with `!prefix <symbol>`.
-
----
-
-## ⌨️ Desktop Shortcuts
-
-| Key | Action |
-| :--- | :--- |
-| `Space` | Play / Pause |
-| `Ctrl` + `Right` | Skip to Next Track |
-| `Ctrl` + `Left` | Return to Previous Track |
-| `Right` / `Left` | Seek Forward / Backward 5s |
-| `Up` / `Down` | Adjust Volume ±5% |
-| `M` | Mute / Unmute Audio |
-| `/` | Focus search |
-| `L` | Like Track / Save to Favorites |
-| `S` | Toggle Shuffle |
-| `R` | Cycle Repeat (Off / All / One) |
-| `Q` | Open / Close Play Queue |
-
----
-
-## 📄 License & Terms
-
-The project identifies its software license as MIT. The artist photographs have individual source and license credits. [Artist photo credits](frontend/public/artists/CREDITS.txt)
+The existing project identifies its software licence as MIT. Individual packages may have different terms. Check distribution rights separately for artwork, recordings and metadata. Retain the [artist photograph credits](frontend/public/artists/CREDITS.txt).

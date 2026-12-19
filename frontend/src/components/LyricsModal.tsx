@@ -452,7 +452,7 @@ export default function LyricsModal({ isOpen, onClose }: LyricsModalProps) {
               Lyrics aren&apos;t available for this song yet.
             </p>
             <p className="text-sm text-spotify-subtext mt-2 font-medium">
-              Enjoy the full official master audio!
+              Lyrics are unavailable for this recording.
             </p>
           </div>
         )}

@@ -18,7 +18,7 @@ import {
 import { usePlayerStore } from '../stores/usePlayerStore';
 
 const BOT_INVITE_URL =
-  'https://discord.com/oauth2/authorize?client_id=1563521762656780299&permissions=8&scope=bot%20applications.commands';
+  'https://discord.com/oauth2/authorize?client_id=1563521762656780299&permissions=3148800&scope=bot%20applications.commands';
 
 export const DiscordBotModal: React.FC = () => {
   const { isDiscordModalOpen, setIsDiscordModalOpen } = usePlayerStore();
@@ -61,7 +61,7 @@ export const DiscordBotModal: React.FC = () => {
               </span>
             </div>
             <p className="text-sm text-neutral-400">
-              Audiophile 320kbps music bot with real-time DSP filters, Spotify & YouTube sync, and Discord DAVE E2EE support.
+              Music bot with real-time DSP filters, Spotify & YouTube sync, and Discord DAVE E2EE support.
             </p>
           </div>
         </div>
@@ -96,8 +96,8 @@ export const DiscordBotModal: React.FC = () => {
           <div className="p-3.5 rounded-2xl bg-neutral-800/60 border border-neutral-800 flex items-start gap-3">
             <Headphones className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold text-white">320kbps Master Audio</p>
-              <p className="text-xs text-neutral-400">Lossless resolution directly from master CDN & YouTube audio fallback.</p>
+              <p className="font-semibold text-white">Voice channel playback</p>
+              <p className="text-xs text-neutral-400">Audio quality depends on the source and voice channel.</p>
             </div>
           </div>
 

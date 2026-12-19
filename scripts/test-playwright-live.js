@@ -13,6 +13,8 @@ async function run() {
     for (const width of [320, 393, 768, 1440, 1920]) {
       const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 768 });
       const page = await context.newPage();
+      await require('./browser-account').browserAccount(page);
+      await page.route('https://**',route=>new URL(route.request().url()).hostname==='fixture.invalid'?route.fallback():route.abort());
       const postponeUpdate = page.getByRole('button', { name: 'Remind Me Later', exact: true });
       await page.addLocatorHandler(postponeUpdate, () => postponeUpdate.click());
       page.on('pageerror', error => failures.push(width + ': ' + error.message));
@@ -21,7 +23,7 @@ async function run() {
           try {
             const response = await page.goto(new URL(route, base).href, { waitUntil: 'domcontentloaded' });
             assert(response && response.ok(), 'Navigation failed: ' + route);
-            await page.locator('body').waitFor({ state: 'visible' });
+            await page.locator('#main-content').waitFor({ state: 'visible' });
             if (route === 'search/') {
               const search = page.getByRole('textbox', { name: 'Search the catalog' });
               await search.fill('Bruno');

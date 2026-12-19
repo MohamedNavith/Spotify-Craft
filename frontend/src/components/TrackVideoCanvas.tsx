@@ -1,6 +1,6 @@
 'use client';
 
-import { Film, Image as ImageIcon, Volume2, VolumeX } from 'lucide-react';
+import { Film, Image as ImageIcon } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { resolveVideoCanvas, VideoCanvasConfig } from '../lib/videoResolver';
 
@@ -22,13 +22,11 @@ export default function TrackVideoCanvas({
   duration = 180,
   artworkUrl,
   className = 'w-full h-full',
-  isMuted = true,
   showToggle = true,
   onToggleCanvas,
   preferredMode,
 }: TrackVideoCanvasProps) {
   const [internalMode, setInternalMode] = useState<'canvas' | 'art'>('canvas');
-  const [muted, setMuted] = useState(isMuted);
   const [hasError, setHasError] = useState(false);
 
   const activeMode = preferredMode || internalMode;
@@ -78,9 +76,7 @@ export default function TrackVideoCanvas({
   }
 
   // Active 20-30 Second Highlight Loop
-  const embedUrl = `https://www.youtube-nocookie.com/embed/${canvasConfig.videoId}?autoplay=1&mute=${
-    muted ? 1 : 0
-  }&controls=0&loop=1&playlist=${canvasConfig.videoId}&start=${canvasConfig.clipStart}&end=${
+  const embedUrl = `https://www.youtube-nocookie.com/embed/${canvasConfig.videoId}?autoplay=1&mute=1&controls=0&loop=1&playlist=${canvasConfig.videoId}&start=${canvasConfig.clipStart}&end=${
     canvasConfig.clipEnd
   }&playsinline=1&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&enablejsapi=1`;
 
@@ -91,7 +87,7 @@ export default function TrackVideoCanvas({
         <iframe
           src={embedUrl}
           title={`${title} Canvas Video`}
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allow="autoplay; encrypted-media; picture-in-picture"
           className="w-[140%] h-[140%] pointer-events-none object-cover border-0"
           onError={() => setHasError(true)}
         />
@@ -109,19 +105,7 @@ export default function TrackVideoCanvas({
             <span>25s Climax</span>
           </span>
 
-          {/* Toggle Buttons: Canvas / Art & Sound */}
           <div className="flex items-center gap-1.5">
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setMuted((prev) => !prev);
-              }}
-              title={muted ? 'Unmute video audio' : 'Mute video audio'}
-              className="p-1.5 rounded-full bg-black/75 hover:bg-black text-white/80 hover:text-white border border-white/20 backdrop-blur-md shadow-md active:scale-90 transition-all"
-            >
-              {muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3 text-spotify-green" />}
-            </button>
-
             <button
               onClick={handleToggle}
               title="Switch to Album Artwork"

@@ -51,6 +51,7 @@ async function testMobileGestures() {
   const page = await context.newPage();
   const errors = [];
   await page.route('https://**', route => new URL(route.request().url()).origin === new URL(BASE_URL).origin ? route.continue() : route.abort());
+  await require('./browser-account').browserAccount(page);
   require('node:fs').mkdirSync(ARTIFACT_DIR, { recursive: true });
   page.on('pageerror', (err) => errors.push(err.message));
 

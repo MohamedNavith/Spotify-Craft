@@ -17,6 +17,7 @@ async function run() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('https://**', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
+    await require('./browser-account').browserAccount(page);
     const sample = tone(440);
     const body = Buffer.concat([sample, ...Array(9).fill(sample.subarray(44))]);
     body.writeUInt32LE(body.length - 8, 4);
@@ -33,7 +34,7 @@ async function run() {
     });
     await page.addInitScript(tracks => {
       window.electronAPI = { onMediaControl: fn => { window.sendMedia = fn; } };
-      localStorage.wavelength_user_playlists = JSON.stringify([{ id: 'qa', title: 'Test playlist', tracks, createdAt: 0 }]);
+      localStorage['wl_cloud_playlists:qa'] = JSON.stringify([{ id: 'qa', title: 'Test playlist', tracks, createdAt: 0 }]);
       Object.defineProperty(navigator, 'clipboard', { value: undefined });
     }, tracks);
     const button = name => page.getByRole('button', { name, exact: true });
@@ -44,7 +45,7 @@ async function run() {
     }, n);
 
     await page.goto(url('history/'));
-    await page.evaluate(track => { localStorage.wavelength_listening_history = JSON.stringify([track]); }, tracks[0]);
+    await page.evaluate(track => { localStorage['wavelength_listening_history:qa'] = JSON.stringify([track]); }, tracks[0]);
     await page.reload();
     await page.getByLabel('More actions for Recording 1').click();
     await button('Add to queue').click();
@@ -95,9 +96,33 @@ async function run() {
         await page.getByRole('complementary', { name: 'Now playing view' }).getByLabel('Close').click();
       }
     }
+    // Observe the existing graph without rerouting its output or adding gain.
+    await page.evaluate(() => {
+      const connect = AudioNode.prototype.connect;
+      AudioNode.prototype.connect = function(target, ...args) {
+        if (target === this.context.destination) {
+          const analyser = this.context.createAnalyser();
+          connect.call(this, analyser);
+          window.readLevel = () => {
+            const buffer = new Float32Array(analyser.fftSize);
+            analyser.getFloatTimeDomainData(buffer);
+            return Math.sqrt(buffer.reduce((sum,v)=>sum + v*v,0)/buffer.length);
+          };
+        }
+        return connect.call(this,target,...args);
+      };
+    });
     await page.getByTitle('10-band equalizer').click();
+    await button('Flat').click();
+    await page.waitForFunction(()=>window.readLevel?.()>0.02);
+    const flat = await page.evaluate(()=>window.readLevel());
     await button('Rock').click();
     assert.equal(await page.getByRole('slider', { name: '32Hz' }).inputValue(), '5');
+    await page.waitForFunction(original=>window.readLevel()>0.001 && window.readLevel()<original*0.8,flat);
+    const rock=await page.evaluate(()=>window.readLevel());
+    await button('Flat').click();
+    await page.waitForFunction(original=>Math.abs(window.readLevel()-original)<original*0.05,flat);
+    console.log('EQ output RMS', {flat,rock,restored:await page.evaluate(()=>window.readLevel())});
     await button('Done').click();
     await page.getByTitle('Toggle 30-second previews').click();
     await page.evaluate(() => { document.querySelector('audio').currentTime = 30.1; });
@@ -125,7 +150,7 @@ async function run() {
     await button('Upload Another Track').click();
     assert.equal(await page.getByLabel('Artist Name').inputValue(), '');
     assert.equal(await page.locator('#rights').isChecked(), false);
-    assert(!await page.evaluate(() => localStorage.wavelength_listening_history.includes('blob:')));
+    assert(!await page.evaluate(() => localStorage['wavelength_listening_history:qa'].includes('blob:')));
     assert.deepEqual(errors, []);
     console.log('Escape, invalid audio recovery and upload reset passed.');
   } finally {

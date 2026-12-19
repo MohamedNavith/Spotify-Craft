@@ -6,7 +6,7 @@ import { playsFromSource } from '../lib/offlineStorage';
 
 import { useEffect, useRef } from 'react';
 import { resolveVideoIdAsync } from '../lib/dynamicResolver';
-import { invalidateAudioCache, resolveMasterAudioStream } from '../lib/masterAudioResolver';
+import { refreshSource } from '../lib/playbackSource';
 import { resolveVideoId } from '../lib/videoResolver';
 import { useAuthStore } from '../stores/useAuthStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
@@ -89,7 +89,7 @@ export default function AudioEngine() {
 
   // Background resolution for official music video
   useEffect(() => {
-    if (!currentTrack || isLocalOrOffline) return;
+    if (!currentTrack || isLocalOrOffline || !isNowPlayingVideoOpen) return;
     if (videoId) return;
 
     let active = true;
@@ -102,7 +102,7 @@ export default function AudioEngine() {
     return () => {
       active = false;
     };
-  }, [currentTrack, videoId, isLocalOrOffline, setDynamicVideoId]);
+  }, [currentTrack, videoId, isLocalOrOffline, isNowPlayingVideoOpen, setDynamicVideoId]);
 
   // Track Ended Handler (reads fresh store state to avoid stale closures)
   const handleTrackEnded = (preview = false) => {
@@ -206,6 +206,20 @@ export default function AudioEngine() {
     return () => clearInterval(timer);
   }, [isPlaying, currentTrack]);
 
+  // A failed request may be retried once on reconnect, only for the same play intent.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !isPlaying || !currentTrack?.streamUrl) return;
+    const recover = () => {
+      if (audio.error && usePlayerStore.getState().playbackNonce === playbackNonce) {
+        audio.load();
+        playAudio(audio);
+      }
+    };
+    window.addEventListener('online', recover, {once:true});
+    return () => window.removeEventListener('online',recover);
+  },[isPlaying,playbackNonce,currentTrack?.streamUrl]);
+
   // 2. Play / Pause Synchronization
   useEffect(() => {
     const audio = audioRef.current;
@@ -262,7 +276,7 @@ export default function AudioEngine() {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: currentTrack.title,
       artist: currentTrack.artistName,
-      album: currentTrack.albumName || 'Wavelength Master',
+      album: currentTrack.albumName || 'Wavelength',
       artwork,
     });
 
@@ -323,7 +337,7 @@ export default function AudioEngine() {
 
   return (
     <>
-      {/* 100% Ad-Free, Instant, High-Fidelity Native HTML5 Audio Engine */}
+
       <audio
         key={supportsEQ ? 'local' : 'remote'}
         ref={audioRef}
@@ -364,18 +378,20 @@ export default function AudioEngine() {
             return state.playbackNonce === playbackNonce && audio.src === source &&
               state.currentTrack?.streamUrl === currentTrack.streamUrl;
           };
-          // Retry a remote stream once. A stale response must never replace a newer song.
-          if (!isLocalOrOffline && recoveryNonce.current !== playbackNonce) {
+          if (!navigator.onLine && currentTrack.streamUrl.startsWith('https:') && recoveryNonce.current !== playbackNonce) {
             recoveryNonce.current = playbackNonce;
-            invalidateAudioCache(currentTrack.title, currentTrack.artistName);
-            const fresh = await resolveMasterAudioStream(
-              currentTrack.title, currentTrack.artistName, 'high-quality',
-            ).catch(() => null);
+            notify('Offline. Playback will retry when you reconnect.');
+            return;
+          }
+          // Retry a remote stream once. A stale response must never replace a newer song.
+          if ((!isLocalOrOffline || currentTrack.provider === 'jamendo') && recoveryNonce.current !== playbackNonce) {
+            recoveryNonce.current = playbackNonce;
+            const fresh = await refreshSource(currentTrack, usePlayerStore.getState().streamingQuality, AbortSignal.timeout(8000)).catch(() => null);
             if (!stillCurrent()) return;
-            if (fresh?.streamUrl && fresh.streamUrl !== source) {
+            if (fresh && fresh !== source) {
               usePlayerStore.setState({
-                currentTrack: { ...currentTrack, streamUrl: fresh.streamUrl, duration: fresh.duration, audioQuality: fresh.quality },
-                audioStreamDetails: fresh.details || null,
+                currentTrack: { ...currentTrack, streamUrl: fresh },
+                audioStreamDetails: null,
               });
               return;
             }
@@ -413,8 +429,8 @@ export default function AudioEngine() {
 
           <iframe
             ref={ytIframeRef}
-            src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1&playsinline=1`}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=1&enablejsapi=1&playsinline=1`}
+            allow="autoplay; encrypted-media; picture-in-picture"
             className="w-full h-full"
             title="Official Music Video"
           />

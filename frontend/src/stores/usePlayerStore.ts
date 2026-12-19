@@ -1,12 +1,9 @@
+import { scopedKey, savePreference } from '../lib/preferences';
 import { notify } from '../lib/notice';
-import { playsFromSource } from '../lib/offlineStorage';
 import { getLikedTracks, saveLikedTrack, removeLikedTrack } from '../lib/userPlaylists';
 import { create } from 'zustand';
-import { resolveVideoIdAsync } from '../lib/dynamicResolver';
-import {
-  getCachedMasterAudio,
-  resolveMasterAudioStream,
-} from '../lib/masterAudioResolver';
+import { directSource, refreshSource } from '../lib/playbackSource';
+let resolving: AbortController | undefined;
 import { resolveVideoId } from '../lib/videoResolver';
 import { AudioStreamDetails, StreamingQuality, UnifiedPlayback, UnifiedTrack } from '../types';
 
@@ -129,7 +126,7 @@ interface PlayerState {
 const getInitialHistory = (): UnifiedTrack[] => {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem('wavelength_listening_history');
+    const raw = localStorage.getItem(scopedKey('wavelength_listening_history'));
     const tracks = raw ? JSON.parse(raw) : [];
     return Array.isArray(tracks) ? tracks.filter(track =>
       typeof track?.id === 'string' && typeof track.title === 'string' &&
@@ -157,29 +154,10 @@ export function normalizeAppRoute(rawPath: string | null | undefined, rawSearch?
   return `${pathPart}${queryPart}`;
 }
 
-const preCacheNextTrack = (
-  queue: UnifiedTrack[],
-  index: number,
-  repeatMode: RepeatMode,
-  streamingQuality: StreamingQuality,
-) => {
-  const currIdx = index >= 0 ? index : 0;
-  const nextIdx =
-    currIdx + 1 < queue.length
-      ? currIdx + 1
-      : repeatMode === 'all' && queue.length > 0
-      ? 0
-      : -1;
-  if (nextIdx >= 0 && queue[nextIdx] && !playsFromSource(queue[nextIdx])) {
-    void resolveMasterAudioStream(queue[nextIdx].title, queue[nextIdx].artistName, streamingQuality)
-      .catch(() => {});
-  }
-};
-
 const getInitialTabHistory = (): string[] => {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = sessionStorage.getItem('wavelength_tab_history');
+    const raw = sessionStorage.getItem(scopedKey('wavelength_tab_history'));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
@@ -232,7 +210,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   isQueueOpen: false,
   isEqualizerOpen: false,
   lyricsSyncOffset: 0,
-  tabHistory: getInitialTabHistory(),
+  tabHistory: [],
   setIsQualityModalOpen: (open) =>
     set((state) => ({
       isQualityModalOpen: typeof open === 'function' ? open(state.isQualityModalOpen) : open,
@@ -259,121 +237,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const currentHist = state.history || [];
     const updatedHist = [track, ...currentHist.filter((t) => t.id !== track.id)].slice(0, 50);
     try {
-      localStorage.setItem('wavelength_listening_history', JSON.stringify(updatedHist.filter(t => !t.streamUrl?.startsWith('blob:'))));
+      localStorage.setItem(scopedKey('wavelength_listening_history'), JSON.stringify(updatedHist.filter(t => !t.streamUrl?.startsWith('blob:'))));
     } catch {}
 
     const instantVideoId = resolveVideoId(track.title, track.artistName);
     const nextNonce = state.playbackNonce + 1;
-    if (playsFromSource(track)) {
-      set({
-        currentTrack: track,
-        audioStreamDetails: null,
-        queue: newQueue,
-        queueIndex: index >= 0 ? index : 0,
-        history: updatedHist,
-        seekTarget: null,
-        isPlaying: true,
-        progress: 0,
-        duration: track.duration || 180,
-        dynamicVideoId: instantVideoId,
-        playbackNonce: nextNonce,
-      });
-      return;
-    }
-
-    // 1. Check synchronous fast cache for full master stream
-    const cachedMaster = getCachedMasterAudio(track.title, track.artistName, state.streamingQuality);
-
-    if (cachedMaster && cachedMaster.streamUrl) {
-      // CACHE HIT: Full song is already known! Start playing immediately from 0:00!
-      set({
-        currentTrack: {
-          ...track,
-          streamUrl: cachedMaster.streamUrl,
-          duration: cachedMaster.duration,
-          audioQuality: cachedMaster.quality,
-        },
-        queue: newQueue,
-        queueIndex: index >= 0 ? index : 0,
-        history: updatedHist,
-        seekTarget: null,
-        isPlaying: true,
-        progress: 0,
-        duration: cachedMaster.duration,
-        audioStreamDetails: cachedMaster.details || null,
-        dynamicVideoId: instantVideoId,
-        playbackNonce: nextNonce,
-      });
-
-      // Background pre-cache next track in queue (wrapping on Repeat All)
-      preCacheNextTrack(newQueue, index, state.repeatMode, state.streamingQuality);
-      return;
-    }
-
-    // 2. CACHE MISS: Track is resolving.
-    // CRITICAL FIX: NEVER assign 30s preview URL to streamUrl! Set streamUrl to null so 30s clip never plays!
-    const fallbackPreview = track.streamUrl;
+    resolving?.abort();
+    const source = directSource(track);
     set({
-      audioStreamDetails: null,
-      currentTrack: {
-        ...track,
-        streamUrl: null, // Keeps audio engine quiet until full song is loaded
-      },
-      queue: newQueue,
-      queueIndex: index >= 0 ? index : 0,
-      history: updatedHist,
-      seekTarget: null,
-      isPlaying: true,
-      progress: 0,
-      duration: track.duration || 180,
-      dynamicVideoId: instantVideoId,
-      playbackNonce: nextNonce,
+      currentTrack: {...track,streamUrl:source}, audioStreamDetails:null,
+      queue:newQueue,queueIndex:Math.max(index,0),history:updatedHist,
+      seekTarget:null,isPlaying:true,progress:0,duration:track.duration || 0,
+      dynamicVideoId:instantVideoId,playbackNonce:nextNonce,
     });
-
-    if (!instantVideoId) {
-      resolveVideoIdAsync(track.title, track.artistName).then((resolved) => {
-        if (resolved) {
-          const current = get().currentTrack;
-          if (current && current.id === track.id && get().playbackNonce === nextNonce) {
-            set({ dynamicVideoId: resolved });
-          }
-        }
+    if (!source || (track.provider === 'jamendo' && process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID &&
+        ['lossless','hi-res-lossless','high-efficiency'].includes(state.streamingQuality))) {
+      const controller = resolving = new AbortController();
+      void refreshSource(track,state.streamingQuality,controller.signal).catch(()=>null).then(url=>{
+        if (controller.signal.aborted || get().playbackNonce !== nextNonce || get().currentTrack?.id !== track.id) return;
+        if (url) set({currentTrack:{...track,streamUrl:url}});
+        else if (!source) {
+          set({isPlaying:false});
+          notify('No authorized stream for this track. Try Wavelength Originals or a local file.');
+        } else notify('Requested quality unavailable. Keeping the provider stream.');
       });
     }
-
-    // Seamlessly fetch full master audio and start playing from 0:00
-    resolveMasterAudioStream(track.title, track.artistName, state.streamingQuality).catch(() => null).then((master) => {
-      const { currentTrack: current, playbackNonce } = get();
-      if (current?.id === track.id && playbackNonce === nextNonce && !current.streamUrl) {
-        if (master && master.streamUrl) {
-          set({
-            currentTrack: {
-              ...current,
-              streamUrl: master.streamUrl,
-              duration: master.duration,
-              audioQuality: master.quality,
-            },
-            duration: master.duration,
-            audioStreamDetails: master.details || null,
-          });
-        } else if (fallbackPreview) {
-          // Last resort fallback only if full master search fails completely
-          set({
-            currentTrack: {
-              ...current,
-              streamUrl: fallbackPreview,
-            },
-          });
-        } else {
-          // Avoid leaving playback state stuck as playing when no stream could be resolved
-          set({ isPlaying: false });
-          notify('No audio available. Press Play to retry or choose another track.');
-        }
-      }
-
-      // Pre-cache next song in queue in background (wrapping on Repeat All)
-      preCacheNextTrack(newQueue, index, get().repeatMode, state.streamingQuality);
-    });
   },
 
   openShareModal: (track) => {
@@ -487,9 +375,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
   },
 
-  setVolume: (volume) => set({ volume: Math.max(0, Math.min(1, volume)), isMuted: false }),
+  setVolume: (value) => {
+    const volume = Math.max(0, Math.min(1, value));
+    savePreference('volume', String(volume));
+    savePreference('mute', 'false');
+    set({ volume, isMuted: false });
+  },
 
-  toggleMute: () => set((state) => ({ isMuted: !state.isMuted })),
+  toggleMute: () => {
+    const isMuted = !get().isMuted;
+    savePreference('mute', String(isMuted));
+    set({isMuted});
+  },
 
   toggleShuffle: () => set((state) => ({ isShuffled: !state.isShuffled })),
 
@@ -499,14 +396,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       const currentIndex = modes.indexOf(state.repeatMode);
       const next = modes[(currentIndex + 1) % modes.length];
       try {
-        localStorage.setItem('wavelength_repeat_mode', next);
+        savePreference('wavelength_repeat_mode', next);
       } catch {}
       return { repeatMode: next };
     }),
 
   setRepeatMode: (mode) => {
     try {
-      localStorage.setItem('wavelength_repeat_mode', mode);
+      savePreference('wavelength_repeat_mode', mode);
     } catch {}
     set({ repeatMode: mode });
   },
@@ -514,16 +411,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   hydratePlayer: () => {
     if (typeof window === 'undefined') return;
     try {
-      const repeat = localStorage.getItem('wavelength_repeat_mode');
-      const quality = localStorage.getItem('wavelength_streaming_quality') as StreamingQuality | null;
-      const offset = Number(localStorage.getItem('wl_lyrics_sync_offset'));
+      const level = Number(localStorage.getItem(scopedKey('volume')) ?? '0.8');
+      const repeat = localStorage.getItem(scopedKey('wavelength_repeat_mode'));
+      const quality = localStorage.getItem(scopedKey('wavelength_streaming_quality')) as StreamingQuality | null;
+      const offset = Number(localStorage.getItem(scopedKey('wl_lyrics_sync_offset')));
       set({
         history: getInitialHistory(),
+        volume: level >= 0 && level <= 1 ? level : 0.8,
+        isMuted: localStorage.getItem(scopedKey('mute')) === 'true',
+        tabHistory: getInitialTabHistory(),
         likedTrackIds: new Set(getLikedTracks().map(track => track.id)),
-        playbackMode: localStorage.getItem('wavelength_playback_mode') === 'preview' ? 'preview' : 'full',
+        playbackMode: localStorage.getItem(scopedKey('wavelength_playback_mode')) === 'preview' ? 'preview' : 'full',
         repeatMode: repeat === 'all' || repeat === 'one' ? repeat : 'off',
-        isDynamicIslandVisible: localStorage.getItem('wavelength_island_visible') !== 'false',
-        isCanvasModeEnabled: localStorage.getItem('wavelength_canvas_enabled') !== 'false',
+        isDynamicIslandVisible: localStorage.getItem(scopedKey('wavelength_island_visible')) !== 'false',
+        isCanvasModeEnabled: localStorage.getItem(scopedKey('wavelength_canvas_enabled')) !== 'false',
         streamingQuality: quality && ['none', 'high-efficiency', 'high-quality', 'lossless', 'hi-res-lossless'].includes(quality)
           ? quality : 'high-quality',
         lyricsSyncOffset: Number.isFinite(offset) ? offset : 0,
@@ -533,7 +434,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   togglePlaybackMode: () => {
     const mode = get().playbackMode === 'full' ? 'preview' : 'full';
-    try { localStorage.setItem('wavelength_playback_mode', mode); } catch {}
+    try { savePreference('wavelength_playback_mode', mode); } catch {}
     if (mode === 'preview' && get().progress >= 30) get().seek(0);
     set({ playbackMode: mode });
   },
@@ -597,13 +498,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set((state) => {
       const next = !state.isDynamicIslandVisible;
       try {
-        localStorage.setItem('wavelength_island_visible', String(next));
+        savePreference('wavelength_island_visible', String(next));
       } catch {}
       return { isDynamicIslandVisible: next };
     }),
   setIsDynamicIslandVisible: (visible) => {
     try {
-      localStorage.setItem('wavelength_island_visible', String(visible));
+      savePreference('wavelength_island_visible', String(visible));
     } catch {}
     set({ isDynamicIslandVisible: visible });
   },
@@ -611,53 +512,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set((state) => {
       const next = !state.isCanvasModeEnabled;
       try {
-        localStorage.setItem('wavelength_canvas_enabled', String(next));
+        savePreference('wavelength_canvas_enabled', String(next));
       } catch {}
       return { isCanvasModeEnabled: next };
     }),
   setIsCanvasModeEnabled: (enabled) => {
     try {
-      localStorage.setItem('wavelength_canvas_enabled', String(enabled));
+      savePreference('wavelength_canvas_enabled', String(enabled));
     } catch {}
     set({ isCanvasModeEnabled: enabled });
   },
   setAudioStreamDetails: (details) => set({ audioStreamDetails: details }),
   setStreamingQuality: (quality) => {
     try {
-      localStorage.setItem('wavelength_streaming_quality', quality);
+      savePreference('wavelength_streaming_quality', quality);
     } catch {}
     set({ streamingQuality: quality });
 
-    const { currentTrack: track, playbackNonce } = get();
-    if (track && !playsFromSource(track)) {
-      resolveMasterAudioStream(track.title, track.artistName, quality).then((master) => {
-        if (get().playbackNonce !== playbackNonce || get().streamingQuality !== quality) return;
-        if (master && master.streamUrl) {
-          const current = get().currentTrack;
-          if (current && current.id === track.id) {
-            set({
-              currentTrack: {
-                ...current,
-                streamUrl: master.streamUrl,
-                duration: master.duration,
-                audioQuality: master.quality,
-              },
-              audioStreamDetails: master.details || null,
-              duration: master.duration,
-            });
-          }
-        } else {
-          notify('That quality is unavailable. Keeping the current stream.');
-        }
-      }).catch(() => {
-        if (get().playbackNonce === playbackNonce && get().streamingQuality === quality)
-          notify('Could not change stream quality.');
-      });
-    }
+    notify('Quality preference saved for the next supported track.');
   },
   setLyricsSyncOffset: (offset: number) => {
     try {
-      localStorage.setItem('wl_lyrics_sync_offset', String(offset));
+      savePreference('wl_lyrics_sync_offset', String(offset));
     } catch {}
     set({ lyricsSyncOffset: offset });
   },
@@ -667,7 +543,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (hist[hist.length - 1] === clean) return;
     const nextHist = [...hist.slice(-29), clean];
     try {
-      sessionStorage.setItem('wavelength_tab_history', JSON.stringify(nextHist));
+      sessionStorage.setItem(scopedKey('wavelength_tab_history'), JSON.stringify(nextHist));
     } catch {}
     set({ tabHistory: nextHist });
   },
@@ -688,7 +564,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const nextHist = hist.slice(0, targetIdx + 1);
     const targetPath = nextHist[nextHist.length - 1];
     try {
-      sessionStorage.setItem('wavelength_tab_history', JSON.stringify(nextHist));
+      sessionStorage.setItem(scopedKey('wavelength_tab_history'), JSON.stringify(nextHist));
     } catch {}
     set({ tabHistory: nextHist });
     return targetPath;
@@ -706,7 +582,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
     const nextHist = foundIdx !== -1 ? hist.slice(0, foundIdx + 1) : [...hist.slice(-29), clean];
     try {
-      sessionStorage.setItem('wavelength_tab_history', JSON.stringify(nextHist));
+      sessionStorage.setItem(scopedKey('wavelength_tab_history'), JSON.stringify(nextHist));
     } catch {}
     set({ tabHistory: nextHist });
   },

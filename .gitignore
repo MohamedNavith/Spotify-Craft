@@ -46,3 +46,6 @@ release-artifacts/
 local.properties
 .gradle/
 *.tsbuildinfo
+
+# Local browser evidence
+/qa-artifacts/

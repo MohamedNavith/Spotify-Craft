@@ -18,9 +18,10 @@ export function useSongSearch(input: string, limit = 20) {
     const local = localTracks(query, limit);
     setResult({ query, tracks: local, loading: !!query, failed: false });
     if (!query) return;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const remote = await searchTracks(query, limit, true);
+        const remote = await searchTracks(query, limit, true, controller.signal);
         const tracks = rankSongs(query, [...local, ...remote.tracks], limit);
         if (active) setResult({ query, tracks, loading: false, failed: false });
       } catch {
@@ -29,6 +30,7 @@ export function useSongSearch(input: string, limit = 20) {
     }, 180);
     return () => {
       active = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [query, limit]);

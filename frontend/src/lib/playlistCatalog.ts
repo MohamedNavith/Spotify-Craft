@@ -1,3 +1,4 @@
+import { originals } from './studio';
 import { UnifiedTrack } from '../types';
 import { CURATED_OFFICIAL_HITS } from './officialMusic';
 import { generateDailyMixes } from './recommendations';
@@ -12,8 +13,8 @@ export interface PlaylistSummary {
 }
 
 const picks: [keyof typeof CURATED_OFFICIAL_HITS, string, string][] = [
-  ['todayTopHits', "Today's Top Hits", 'Pop essentials'],
-  ['global50', 'Global Top 50', 'Global pop and chart favorites'],
+  ['todayTopHits', "Pop essentials", 'Pop essentials'],
+  ['global50', 'Global pop', 'Global pop and chart favorites'],
   ['bollywoodHits', 'Hot Hits India', 'Bollywood and Hindi favorites'],
   ['chillLoFi', 'Chill Waves & Lo-Fi', 'Laid-back music for study and focus'],
 ];
@@ -108,6 +109,7 @@ export function localPlaylists(): PlaylistSummary[] {
       tracks: liked,
       coverArt: liked[0]?.artworkUrl || undefined,
     },
+    { id:'night-signals',title:'Night Signals',description:'Wavelength Originals',tracks:originals,coverArt:originals[0].artworkUrl || undefined },
     ...curatedPlaylists,
     rockAndPop,
     ...generateDailyMixes().map((mix) => ({
@@ -154,8 +156,9 @@ async function jamendo<T>(
   params: Record<string, string>,
   signal: AbortSignal,
 ): Promise<T[]> {
+  if (!process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID) return [];
   const query = new URLSearchParams({
-    client_id: process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID || '17ed92bf',
+    client_id: process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID!,
     format: 'json',
     ...params,
   });

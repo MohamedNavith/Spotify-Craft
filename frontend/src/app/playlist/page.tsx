@@ -1,5 +1,6 @@
 'use client';
 
+import { catalogOnly } from '../../lib/playbackSource';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -33,6 +34,8 @@ import CatalogSkeleton from '../../components/CatalogSkeleton';
 
 function Collection({ id }: { id: string }) {
   const router = useRouter();
+  const [limit, setLimit] = useState(75);
+  useEffect(() => setLimit(75), [id]);
   const [list, setList] = useState<PlaylistSummary>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -45,7 +48,7 @@ function Collection({ id }: { id: string }) {
 
   const result = useSongSearch(query, 8);
   const setTrack = usePlayerStore((s) => s.setTrack);
-  const queueIndex = usePlayerStore(state => state.queueIndex);
+  const queueIndex = usePlayerStore((state) => state.queueIndex);
   const queue = usePlayerStore((state) => state.queue);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
@@ -93,10 +96,11 @@ function Collection({ id }: { id: string }) {
     );
 
   const tracks = list.tracks || [];
+  const playable = tracks.filter((track) => !catalogOnly(track));
   const activeQueue =
     !!currentTrack &&
-    tracks.length === queue.length &&
-    tracks.every((track, index) => track.id === queue[index].id);
+    playable.length === queue.length &&
+    playable.every((track, index) => track.id === queue[index].id);
   const playingList = activeQueue && isPlaying;
   const editable = getUserPlaylists().some((p) => p.id === id);
 
@@ -197,12 +201,16 @@ function Collection({ id }: { id: string }) {
 
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
-              disabled={!tracks.length}
-              onClick={() => (activeQueue ? togglePlay() : setTrack(tracks[0], tracks))}
+              disabled={!playable.length}
+              onClick={() => (activeQueue ? togglePlay() : setTrack(playable[0], playable))}
               className="flex w-fit items-center gap-2 rounded-full bg-spotify-green px-5 py-2 text-sm font-bold text-black disabled:opacity-50"
             >
               {playingList ? <Pause size={16} /> : <Play size={16} />}
-              {playingList ? 'Pause playlist' : 'Play playlist'}
+              {playingList
+                ? 'Pause playlist'
+                : !playable.length && tracks.length
+                  ? 'Catalog only'
+                  : 'Play playlist'}
             </button>
 
             {editable && !confirmDelete && (
@@ -259,77 +267,94 @@ function Collection({ id }: { id: string }) {
           )}
         </div>
       </header>
+      {tracks.length > playable.length && (
+        <p className="text-sm text-spotify-subtext">
+          Catalog-only tracks can be saved. Playback skips them until a stream is available.
+        </p>
+      )}
       <ol>
-        {tracks.map((track, index) => (
-          <li key={`${track.id}-${index}`} className="flex items-center border-b border-spotify-border/40">
-            <button
-              className="wl-list-row flex-1 text-left"
-              onClick={() =>
-                activeQueue && queueIndex === index
-                  ? togglePlay()
-                  : setTrack(track, tracks, index)
-              }
-              aria-label={
-                (playingList && queueIndex === index ? 'Pause ' : 'Play ') + track.title
-              }
-              aria-current={activeQueue && queueIndex === index ? 'true' : undefined}
-            >
-              <span className="w-6 text-xs text-spotify-subtext">{index + 1}</span>
-              <span className="min-w-0">
-                <strong
-                  className={
-                    activeQueue && queueIndex === index
-                      ? 'block truncate text-spotify-green'
-                      : 'block truncate'
-                  }
-                >
-                  {track.title}
-                </strong>
-                <span className="text-xs text-spotify-subtext">{track.artistName}</span>
+        {tracks.slice(0, limit).map((track, index) => {
+          const position = playable.length === tracks.length ? index : playable.indexOf(track);
+          return (
+            <li key={`${track.id}-${index}`} className="flex items-center border-b border-spotify-border/40">
+              <span aria-hidden="true" className="w-6 text-center text-xs text-spotify-subtext">
+                {index + 1}
               </span>
-            </button>
-            {editable && (
-              <div className="flex items-center gap-0.5 pr-1">
-                <button
-                  type="button"
-                  disabled={index === 0}
-                  className="wl-icon-button disabled:opacity-30"
-                  aria-label={'Move up ' + track.title}
-                  title="Move up"
-                  onClick={() => {
-                    reorderUserPlaylistTracks(id, index, index - 1);
-                  }}
-                >
-                  <ArrowUp size={15} />
-                </button>
-                <button
-                  type="button"
-                  disabled={index === tracks.length - 1}
-                  className="wl-icon-button disabled:opacity-30"
-                  aria-label={'Move down ' + track.title}
-                  title="Move down"
-                  onClick={() => {
-                    reorderUserPlaylistTracks(id, index, index + 1);
-                  }}
-                >
-                  <ArrowDown size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="wl-icon-button"
-                  aria-label={'Remove ' + track.title}
-                  onClick={() => {
-                    const updated = removeTrackFromExistingPlaylist(id, track.id);
-                    notify(updated ? 'Track removed' : 'Could not save this change');
-                  }}
-                >
-                  <Minus size={16} />
-                </button>
-              </div>
-            )}
-          </li>
-        ))}
+              <button
+                disabled={position < 0}
+                className="wl-list-row flex-1 text-left disabled:cursor-default"
+                onClick={() =>
+                  activeQueue && queueIndex === position ? togglePlay() : setTrack(track, playable, position)
+                }
+                aria-current={activeQueue && queueIndex === position ? 'true' : undefined}
+              >
+                <span className="sr-only">
+                  {position < 0 ? '' : playingList && queueIndex === position ? 'Pause ' : 'Play '}
+                </span>
+                <span className="min-w-0">
+                  <strong
+                    className={
+                      activeQueue && queueIndex === position
+                        ? 'block truncate text-spotify-green'
+                        : 'block truncate'
+                    }
+                  >
+                    {track.title}
+                  </strong>
+                  <span className="text-xs text-spotify-subtext">
+                    {track.artistName}
+                    {position < 0 && ' · Catalog only'}
+                  </span>
+                </span>
+              </button>
+              {editable && (
+                <div className="flex items-center gap-0.5 pr-1">
+                  <button
+                    type="button"
+                    disabled={index === 0}
+                    className="wl-icon-button disabled:opacity-30"
+                    aria-label={'Move up ' + track.title}
+                    title="Move up"
+                    onClick={() => {
+                      reorderUserPlaylistTracks(id, index, index - 1);
+                    }}
+                  >
+                    <ArrowUp size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={index === tracks.length - 1}
+                    className="wl-icon-button disabled:opacity-30"
+                    aria-label={'Move down ' + track.title}
+                    title="Move down"
+                    onClick={() => {
+                      reorderUserPlaylistTracks(id, index, index + 1);
+                    }}
+                  >
+                    <ArrowDown size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="wl-icon-button"
+                    aria-label={'Remove ' + track.title}
+                    onClick={() => {
+                      const updated = removeTrackFromExistingPlaylist(id, track.id);
+                      notify(updated ? 'Track removed' : 'Could not save this change');
+                    }}
+                  >
+                    <Minus size={16} />
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ol>
+      {limit < tracks.length && (
+        <button className="wl-filter" onClick={() => setLimit((n) => n + 75)}>
+          Show more tracks ({tracks.length - limit} left)
+        </button>
+      )}
       {!tracks.length && (
         <p className="text-spotify-subtext">
           {editable ? 'Add the first song below.' : 'No tracks available in this playlist.'}
@@ -353,11 +378,7 @@ function Collection({ id }: { id: string }) {
               disabled={tracks.some((t) => t.id === track.id)}
               className="wl-list-row text-left disabled:opacity-60"
               onClick={() => {
-                notify(
-                  addTrackToExistingPlaylist(id, track)
-                    ? 'Added to playlist'
-                    : 'Could not save track',
-                );
+                notify(addTrackToExistingPlaylist(id, track) ? 'Added to playlist' : 'Could not save track');
               }}
             >
               <Plus size={16} />

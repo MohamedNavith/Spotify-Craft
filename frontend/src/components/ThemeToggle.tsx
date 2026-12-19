@@ -1,5 +1,6 @@
 'use client';
 
+import { scopedKey, savePreference } from '../lib/preferences';
 import { Moon, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
@@ -7,7 +8,7 @@ export default function ThemeToggle() {
   const [light, setLight] = useState(false);
 
   useEffect(() => {
-    const stored = localStorage.getItem('wavelength-theme');
+    const stored = localStorage.getItem(scopedKey('wavelength-theme'));
     const enabled = stored
       ? stored === 'light'
       : matchMedia('(prefers-color-scheme: light)').matches;
@@ -18,7 +19,7 @@ export default function ThemeToggle() {
   const toggle = () => {
     const theme = light ? 'dark' : 'light';
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem('wavelength-theme', theme);
+    savePreference('wavelength-theme', theme);
     setLight(!light);
   };
 

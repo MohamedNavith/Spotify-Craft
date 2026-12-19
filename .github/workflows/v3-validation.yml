@@ -63,7 +63,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: |
             backend/package-lock.json
@@ -80,37 +80,29 @@ jobs:
         working-directory: ./frontend
         run: npm ci
 
-      - name: Build & Export Frontend for GitHub Pages
-        working-directory: ./frontend
-        env:
-          NEXT_EXPORT: 'true'
-          NEXT_PUBLIC_BASE_PATH: '/Spotify-Craft'
-          NEXT_PUBLIC_JAMENDO_CLIENT_ID: ${{ vars.JAMENDO_CLIENT_ID }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
-        run: npm run build:export
-
-      - name: Install browser test dependencies
+      - name: Prepare web checks
         run: |
           npm ci
-          npx playwright-core install --with-deps chromium
+          npx playwright-core install --with-deps chromium firefox webkit
+          if ! command -v ffmpeg; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          npm --prefix backend run build
+          npm --prefix backend audit --omit=dev --audit-level=high
+          npm --prefix frontend audit --omit=dev --audit-level=high
 
-      - name: Run responsive browser smoke tests
+      - name: Validate static export and browser journeys
         run: |
-          mkdir -p /tmp/wavelength-qa/Spotify-Craft
-          cp -a frontend/out/. /tmp/wavelength-qa/Spotify-Craft/
-          python3 -m http.server 3001 --directory /tmp/wavelength-qa &
-          SERVER_PID=$!
-          trap 'kill "$SERVER_PID" || true' EXIT
-          for i in {1..30}; do
-            if curl -fsS http://localhost:3001/Spotify-Craft/ >/dev/null; then break; fi
-            sleep 1
-          done
-          BASE_URL=http://localhost:3001/Spotify-Craft/ node scripts/test-playwright-live.js
+          export BACKGROUND_CHROME="$(command -v google-chrome)"
+          "$BACKGROUND_CHROME" --version
+          npm run verify:web
 
-      - name: Upload browser screenshots
+      - name: Capture Wavelength demonstration media
+        if: ${{ !cancelled() && hashFiles('frontend/out/index.html') != '' }}
+        run: npm run capture:launch
+
+      - name: Upload browser evidence and launch drafts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: release-browser-qa
           path: qa-artifacts/
+          retention-days: 14

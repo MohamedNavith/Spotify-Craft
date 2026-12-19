@@ -1,3 +1,4 @@
+import { scopedKey } from './preferences';
 /**
  * Wavelength Offline Song Storage Engine (IndexedDB)
  * Allows downloading and playing full tracks offline without internet.
@@ -16,7 +17,7 @@ function openDB(): Promise<IDBDatabase> {
       return;
     }
 
-    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
+    const request = window.indexedDB.open(scopedKey(DB_NAME), DB_VERSION);
 
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -25,7 +26,11 @@ function openDB(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
   });
 }
@@ -38,7 +43,7 @@ export interface OfflineRecord {
 }
 
 export function canSaveAudioOffline(track: UnifiedTrack) {
-  return track.provider === 'jamendo' ? track.audioDownloadAllowed === true : track.audioDownloadAllowed !== false;
+  return track.provider === 'local' || track.provider === 'upload' || (track.provider === 'jamendo' && track.audioDownloadAllowed === true);
 }
 
 export function playsFromSource(track: UnifiedTrack | null) {
