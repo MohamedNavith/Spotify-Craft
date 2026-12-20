@@ -42,13 +42,20 @@ export async function refreshSource(track: UnifiedTrack, quality: StreamingQuali
       id: track.providerTrackId,
       audioformat: jamendoFormat(quality),
     });
-    const response = await fetch('https://api.jamendo.com/v3.0/tracks/?' + params, { signal });
-    if (!response.ok) return null;
-    const item = (await response.json()).results?.[0];
-    if (String(item?.id) === track.providerTrackId && item?.audio?.startsWith('https://'))
-      return item.audio as string;
-    return null;
+    try {
+      const response = await fetch('https://api.jamendo.com/v3.0/tracks/?' + params, { signal });
+      if (response.ok) {
+        const item = (await response.json()).results?.[0];
+        if (String(item?.id) === track.providerTrackId && item?.audio?.startsWith('https://')) {
+          return item.audio as string;
+        }
+      }
+    } catch {
+      signal.throwIfAborted();
+      // A configured backend can still resolve this same track.
+    }
   }
+  signal.throwIfAborted();
   if (process.env.NEXT_PUBLIC_API_URL && !['local', 'upload'].includes(track.provider)) {
     const source = await getPlayback(track.id, signal, quality);
     if (
