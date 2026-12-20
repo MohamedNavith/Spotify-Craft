@@ -10,7 +10,7 @@ export function jamendoFormat(quality: StreamingQuality) {
 
 export function catalogOnly(track: UnifiedTrack) {
   return (
-    track.provider === 'official' && !process.env.NEXT_PUBLIC_API_URL && !track.streamUrl?.startsWith('blob:')
+    track.provider === 'official' && !track.streamUrl?.startsWith('blob:')
   );
 }
 
@@ -56,7 +56,7 @@ export async function refreshSource(track: UnifiedTrack, quality: StreamingQuali
     }
   }
   signal.throwIfAborted();
-  if (process.env.NEXT_PUBLIC_API_URL && !['local', 'upload'].includes(track.provider)) {
+  if (process.env.NEXT_PUBLIC_API_URL && !['local', 'upload', 'official'].includes(track.provider)) {
     const source = await getPlayback(track.id, signal, quality);
     if (
       source.trackId === track.id &&
