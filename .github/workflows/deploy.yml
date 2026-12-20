@@ -47,6 +47,7 @@ jobs:
         env:
           NEXT_EXPORT: 'true'
           NEXT_PUBLIC_BASE_PATH: '/Spotify-Craft'
+          NEXT_PUBLIC_API_URL: ${{ vars.API_URL }}
           NEXT_PUBLIC_JAMENDO_CLIENT_ID: ${{ vars.JAMENDO_CLIENT_ID }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
@@ -55,6 +56,9 @@ jobs:
             echo "::error::Pages requires public Supabase configuration"
             exit 1
           }
+          if [ -z "$NEXT_PUBLIC_API_URL" ] && [ -z "$NEXT_PUBLIC_JAMENDO_CLIENT_ID" ]; then
+            echo "::warning::No streaming catalog is configured. Set API_URL or JAMENDO_CLIENT_ID in repository variables."
+          fi
           npm run build:export
 
       - name: Install browser test dependencies
