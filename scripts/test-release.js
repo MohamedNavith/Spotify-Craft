@@ -47,7 +47,16 @@ async function run() {
       colorScheme: 'dark',
       reducedMotion: 'reduce',
     });
-    page.on('pageerror', (e) => report.errors.push(e.message));
+    page.on('pageerror', (e) => report.errors.push(new URL(page.url()).pathname + ' ' + e.message));
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
+      const resource = url.pathname.slice(base.pathname.length);
+      if (new URL(page.url()).pathname === base.pathname &&
+          ['upload/index.txt', 'podcasts/index.txt'].includes(resource)) {
+        report.errors.push('Unexpected Home prefetch ' + resource);
+      }
+    });
     page.on('response', (r) => {
       if (r.status() >= 400 && r.url().startsWith(base.origin))
         report.errors.push(r.status() + ' ' + new URL(r.url()).pathname);

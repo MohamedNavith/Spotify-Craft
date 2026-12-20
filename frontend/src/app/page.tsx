@@ -70,7 +70,7 @@ export default function Home() {
         </section>
         <div className="wl-quick-grid grid gap-2 md:gap-3">
           {links.map(({ href, title, Icon }) => (
-            <Link key={href} className="wl-home-link" href={href}>
+            <Link key={href} className="wl-home-link" href={href} prefetch={false}>
               <Icon size={19} aria-hidden />
               {title}
             </Link>

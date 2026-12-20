@@ -1,6 +1,6 @@
 # Wavelength
 
-A web music player with a personal library, local file playback and a queue you can edit. This branch is a **release candidate on hold**. [Review evidence and open gates](docs/final-report.md) before shipping.
+A web music player with a personal library, local file playback and a queue you can edit. The web update is live. **Public campaign and further releases remain on hold**. [Review evidence and open gates](docs/final-report.md) before shipping.
 
 [Existing website](https://mohamednavith.github.io/Spotify-Craft/) · [Published v4.0.0 builds](https://github.com/MohamedNavith/Spotify-Craft/releases/tag/v4.0.0) · [Engineering guide](AGENTS.md)
 
