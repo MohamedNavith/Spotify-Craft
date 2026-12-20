@@ -4,11 +4,10 @@ import {
   UnifiedPlayback,
   UnifiedSearchResult,
   UnifiedTrack,
-  UserProfile,
 } from '../types';
 import { CURATED_OFFICIAL_HITS, searchOfficialMusic } from './officialMusic';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || '';
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '');
 
 export async function searchTracks(
   query: string,
@@ -23,9 +22,10 @@ export async function searchTracks(
         `${API_BASE}/api/search?q=${encodeURIComponent(query)}&limit=${limit}`, {signal},
       );
       if (res.ok) {
-        const data = await res.json();
-        if (data && data.tracks && data.tracks.length > 0) {
-          return data;
+        const data: UnifiedSearchResult = await res.json();
+        if (Array.isArray(data?.tracks)) {
+          const tracks = data.tracks.filter(track => !track.id.startsWith('spotify:sample_'));
+          if (tracks.length > 0) return { ...data, tracks };
         }
       }
     } catch {
