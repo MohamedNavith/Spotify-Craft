@@ -4,9 +4,12 @@ const { tone } = require('./test-background-playback');
 
 const base = new URL(process.env.WAVELENGTH_URL || 'http://localhost:3001/');
 const url = path => new URL(path, base).href;
+// Cover the full test deadline. A short last track can end while the
+// viewport and modal assertions are still running on a loaded machine.
+const fixtureSeconds = 300;
 const tracks = [1, 2, 1, 3].map(i => ({
   id: 'jamendo:qa-' + i, provider: 'jamendo', providerTrackId: 'qa-' + i,
-  title: 'Recording ' + i, artistName: 'Test performer', duration: 40,
+  title: 'Recording ' + i, artistName: 'Test performer', duration: fixtureSeconds,
   streamUrl: url('qa-' + i + '.wav'), streamFormat: 'wav', audioDownloadAllowed: true,
 }));
 
@@ -19,7 +22,7 @@ async function run() {
     await page.route('https://**', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
     await require('./browser-account').browserAccount(page);
     const sample = tone(440);
-    const body = Buffer.concat([sample, ...Array(9).fill(sample.subarray(44))]);
+    const body = Buffer.concat([sample, ...Array(fixtureSeconds / 4 - 1).fill(sample.subarray(44))]);
     body.writeUInt32LE(body.length - 8, 4);
     body.writeUInt32LE(body.length - 44, 40);
     await page.route('**/qa-*.wav', route => {
@@ -118,20 +121,29 @@ async function run() {
     // Wait for the audio clock (not the wall clock) and use separate windows.
     async function measurePreset(name) {
       await button(name).click();
-      await page.waitForFunction(() => window.readLevel?.() > 0.001);
-      const start = await page.evaluate(() => window.eqClock());
-      const readings = [];
-      let after = start + 0.25; // Allow the preset ramp and analyser to settle.
-      for (let sample = 0; sample < 5; sample++) {
-        const handle = await page.waitForFunction((after) => {
+      await page.waitForFunction(() => typeof window.eqClock === 'function');
+      const readings = await page.evaluate(async (preset) => {
+        const audio = document.querySelector('audio');
+        const samples = [];
+        let after = window.eqClock() + 0.25; // Let the gain ramp settle.
+        const deadline = performance.now() + 10000;
+        while (samples.length < 5) {
+          if (audio.ended || audio.paused || performance.now() > deadline) {
+            throw new Error(preset + ' measurement stopped ' + JSON.stringify({
+              ended: audio.ended, paused: audio.paused, progress: audio.currentTime,
+              duration: audio.duration, readyState: audio.readyState,
+              contextTime: window.eqClock(), samples,
+            }));
+          }
           const time = window.eqClock();
-          return time >= after && { time, level: window.readLevel() };
-        }, after, { timeout: 5000 });
-        const { time, level } = await handle.jsonValue();
-        await handle.dispose();
-        readings.push(level);
-        after = time + 0.075;
-      }
+          if (time >= after) {
+            samples.push(window.readLevel());
+            after = time + 0.075;
+          }
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        return samples;
+      }, name);
       console.log('EQ sample windows', name, readings);
       assert(readings.every(level => Number.isFinite(level) && level > 0.001), name + ' went silent');
       return readings.sort((a, b) => a - b)[2];
