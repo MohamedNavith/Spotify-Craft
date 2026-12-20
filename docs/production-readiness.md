@@ -1,6 +1,6 @@
 # Release decision • HOLD
 
-The PR is suitable for review. It is not approved for production. [Evidence](final-report.md) and [owner acceptance](release-checklist.md) are separate gates.
+The owner merged PR #8 and Pages automatically published the web changes. Hold promotion and further releases until the outstanding acceptance gates close. Verify the hosted migration and account paths first. [Evidence](final-report.md) and [owner acceptance](release-checklist.md) are separate gates.
 
 | Gate | Accountable party | Exit evidence |
 |---|---|---|

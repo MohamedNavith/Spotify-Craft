@@ -103,6 +103,7 @@ async function run() {
         if (target === this.context.destination) {
           const analyser = this.context.createAnalyser();
           connect.call(this, analyser);
+          window.eqClock = () => analyser.context.currentTime;
           window.readLevel = () => {
             const buffer = new Float32Array(analyser.fftSize);
             analyser.getFloatTimeDomainData(buffer);
@@ -112,17 +113,39 @@ async function run() {
         return connect.call(this,target,...args);
       };
     });
+    // An analyser starts with a partially silent buffer. A single nonzero
+    // sample can understate Flat and make the Rock comparison meaningless.
+    // Wait for the audio clock (not the wall clock) and use separate windows.
+    async function measurePreset(name) {
+      await button(name).click();
+      await page.waitForFunction(() => window.readLevel?.() > 0.001);
+      const start = await page.evaluate(() => window.eqClock());
+      const readings = [];
+      let after = start + 0.25; // Allow the preset ramp and analyser to settle.
+      for (let sample = 0; sample < 5; sample++) {
+        const handle = await page.waitForFunction((after) => {
+          const time = window.eqClock();
+          return time >= after && { time, level: window.readLevel() };
+        }, after, { timeout: 5000 });
+        const { time, level } = await handle.jsonValue();
+        await handle.dispose();
+        readings.push(level);
+        after = time + 0.075;
+      }
+      console.log('EQ sample windows', name, readings);
+      assert(readings.every(level => Number.isFinite(level) && level > 0.001), name + ' went silent');
+      return readings.sort((a, b) => a - b)[2];
+    }
+
     await page.getByTitle('10-band equalizer').click();
-    await button('Flat').click();
-    await page.waitForFunction(()=>window.readLevel?.()>0.02);
-    const flat = await page.evaluate(()=>window.readLevel());
-    await button('Rock').click();
+    const flat = await measurePreset('Flat');
+    assert(flat > 0.02, 'Flat output is too quiet');
+    const rock = await measurePreset('Rock');
     assert.equal(await page.getByRole('slider', { name: '32Hz' }).inputValue(), '5');
-    await page.waitForFunction(original=>window.readLevel()>0.001 && window.readLevel()<original*0.8,flat);
-    const rock=await page.evaluate(()=>window.readLevel());
-    await button('Flat').click();
-    await page.waitForFunction(original=>Math.abs(window.readLevel()-original)<original*0.05,flat);
-    console.log('EQ output RMS', {flat,rock,restored:await page.evaluate(()=>window.readLevel())});
+    assert(rock < flat * 0.8, 'Rock did not attenuate the 440 Hz test tone');
+    const restored = await measurePreset('Flat');
+    assert(Math.abs(restored - flat) < flat * 0.05, 'Returning to Flat did not restore output level');
+    console.log('EQ output RMS', { flat, rock, restored });
     await button('Done').click();
     await page.getByTitle('Toggle 30-second previews').click();
     await page.evaluate(() => { document.querySelector('audio').currentTime = 30.1; });
