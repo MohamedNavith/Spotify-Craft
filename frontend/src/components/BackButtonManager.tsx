@@ -1,6 +1,7 @@
 'use client';
 
 import { App } from '@capacitor/app';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef } from 'react';
 import { useAuthStore } from '../stores/useAuthStore';
@@ -230,7 +231,7 @@ export default function BackButtonManager() {
     const now = Date.now();
     if (now - lastPressRef.current <= 2000) {
       try {
-        void App.exitApp().catch(() => {});
+        if (Capacitor.getPlatform() === 'android') void App.exitApp().catch(() => {});
       } catch {
         // Browser or desktop webview fallback
       }
@@ -262,16 +263,19 @@ export default function BackButtonManager() {
   handleBackNavigationRef.current = handleBackNavigation;
 
   useEffect(() => {
-    // 1. Native Capacitor Android Back Button Listener (hardware back + Android system edge gesture)
-    let backListenerHandle: { remove?: () => void } | null = null;
-    try {
-      App.addListener('backButton', () => {
-        handleBackNavigationRef.current?.();
+    // AppWeb does not implement the Android hardware back button. Loading
+    // its adapter during browser navigation can reject as the document closes.
+    let disposed = false;
+    let backListenerHandle: PluginListenerHandle | undefined;
+    if (Capacitor.getPlatform() === 'android') {
+      void App.addListener('backButton', () => {
+        if (!disposed) handleBackNavigationRef.current?.();
       }).then((handle) => {
+        if (disposed) return handle.remove();
         backListenerHandle = handle;
+      }).catch(() => {
+        // The document backbutton and browser history handlers remain active.
       });
-    } catch {
-      // Browser fallback
     }
 
     // 2. Standard document 'backbutton' event (Cordova / Webview legacy fallback)
@@ -352,9 +356,8 @@ export default function BackButtonManager() {
     window.addEventListener('touchend', onTouchEnd, { passive: true });
 
     return () => {
-      if (backListenerHandle) {
-        backListenerHandle.remove?.();
-      }
+      disposed = true;
+      if (backListenerHandle) void backListenerHandle.remove().catch(() => {});
       document.removeEventListener('backbutton', onBackButton);
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('keydown', onKeyDown);
