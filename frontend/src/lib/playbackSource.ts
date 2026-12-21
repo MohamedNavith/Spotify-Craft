@@ -1,6 +1,9 @@
-import type { StreamingQuality, UnifiedTrack } from '../types';
+import type { AudioStreamDetails, StreamingQuality, UnifiedTrack } from '../types';
 import { getPlayback } from './api';
 import { originals } from './studio';
+
+export type TrackAvailability = 'full' | 'official-link' | 'discovery';
+export type TrackVariant = 'original' | 'cover' | 'remix' | 'live' | 'instrumental';
 
 export function jamendoFormat(quality: StreamingQuality) {
   if (quality === 'high-efficiency') return 'mp31';
@@ -8,10 +11,179 @@ export function jamendoFormat(quality: StreamingQuality) {
   return 'mp32';
 }
 
+export function isFlacUrl(url?: string | null): boolean {
+  if (!url) return false;
+  return /[?&]format=flac(?:&|$)/i.test(url) || /\.flac(?:[?#]|$)/i.test(url);
+}
+
+export function safeExternalUrl(url?: string | null): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function catalogOnly(track: UnifiedTrack) {
-  return (
-    track.provider === 'official' && !track.streamUrl?.startsWith('blob:')
-  );
+  if (track.streamUrl?.startsWith('blob:')) return false;
+  if (track.provider === 'official') return true;
+  if (track.provider === 'spotify' && !directSource(track)) return true;
+  return false;
+}
+
+export function isPlayableTrack(track: UnifiedTrack): boolean {
+  if (catalogOnly(track)) return false;
+  if (directSource(track)) return true;
+  if (track.provider === 'jamendo') return Boolean(process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID);
+  return false;
+}
+
+export function getTrackAvailability(track: UnifiedTrack): {
+  kind: TrackAvailability;
+  label: string;
+  externalUrl: string | null;
+} {
+  if (!catalogOnly(track)) {
+    return {
+      kind: 'full',
+      label: track.provider === 'upload' || track.provider === 'local' ? 'Playable · Local/Original' : 'Full playback',
+      externalUrl: safeExternalUrl(track.shareUrl || track.licenseUrl),
+    };
+  }
+  const externalUrl = safeExternalUrl(track.shareUrl || track.licenseUrl);
+  if (externalUrl) {
+    return {
+      kind: 'official-link',
+      label: 'Official link',
+      externalUrl,
+    };
+  }
+  return {
+    kind: 'discovery',
+    label: 'Discovery only',
+    externalUrl: null,
+  };
+}
+
+export function classifyTrackVariant(
+  title: string,
+  artistName = '',
+  albumName?: string | null,
+): TrackVariant {
+  const hay = `${title} ${albumName || ''} ${artistName}`.toLowerCase();
+  if (/\b(karaoke|tribute|in the style of|made famous by|originally performed by|cover(?: version)?|piano version|lullaby version|8-?bit)\b/i.test(hay)) {
+    return 'cover';
+  }
+  if (/\b(remix|rework|bootleg|mashup|sped up|slowed|nightcore|flip|club edit|radio edit|vip mix)\b/i.test(hay)) {
+    return 'remix';
+  }
+  if (/\b(live at|live from|live in|live session|unplugged|concert)\b|\((live|acoustic live)\)|\[(live)\]/i.test(hay)) {
+    return 'live';
+  }
+  if (/\b(instrumental|backing track)\b/i.test(hay)) {
+    return 'instrumental';
+  }
+  return 'original';
+}
+
+export function trackVariantBadge(variant: TrackVariant): string | null {
+  if (variant === 'cover') return 'Cover / Tribute';
+  if (variant === 'remix') return 'Remix / Edit';
+  if (variant === 'live') return 'Live';
+  if (variant === 'instrumental') return 'Instrumental';
+  return null;
+}
+
+export function requestedQualityLabel(quality: StreamingQuality): string {
+  if (quality === 'lossless' || quality === 'hi-res-lossless') return 'Lossless (FLAC)';
+  if (quality === 'high-efficiency') return 'High Efficiency';
+  if (quality === 'high-quality') return 'High Quality';
+  return 'Automatic';
+}
+
+export function describeStreamQuality(
+  track: UnifiedTrack,
+  requested: StreamingQuality,
+  resolvedUrl?: string | null,
+  fallbackReason?: string,
+): AudioStreamDetails {
+  const src = resolvedUrl || track.streamUrl || '';
+  const requestedLabel = requestedQualityLabel(requested);
+
+  if (src.startsWith('blob:') || track.provider === 'upload' || track.provider === 'local') {
+    const isFlac = track.streamFormat === 'flac' || /\.flac/i.test(src);
+    const isWav = track.streamFormat === 'wav' || /\.wav/i.test(src);
+    const codec = isFlac ? 'FLAC' : isWav ? 'WAV' : track.streamFormat === 'aac' ? 'AAC' : track.streamFormat === 'mp3' ? 'MP3' : 'LOCAL';
+    const label = track.provider === 'local' ? 'Wavelength Studio · MP3' : `${codec} · Local original`;
+    return {
+      codec,
+      bitrate: track.audioQuality || 'Original file',
+      sampleRate: 'Device output',
+      bitDepth: isFlac || isWav ? 'Lossless PCM/FLAC' : 'Standard',
+      channels: 'Stereo',
+      tier: isFlac || isWav ? 'lossless' : 'high-quality',
+      tierLabel: label,
+      sizeEstimateMb: 0,
+      isRealLossless: isFlac || isWav,
+      requestedLabel,
+      deliveredFormat: label,
+    };
+  }
+
+  if (isFlacUrl(src)) {
+    return {
+      codec: 'FLAC',
+      bitrate: 'Variable lossless',
+      sampleRate: 'Provider FLAC',
+      bitDepth: 'Lossless',
+      channels: 'Stereo',
+      tier: 'lossless',
+      tierLabel: 'FLAC · Lossless',
+      sizeEstimateMb: 30,
+      isRealLossless: true,
+      requestedLabel,
+      deliveredFormat: 'FLAC (Lossless)',
+      fallbackReason,
+    };
+  }
+
+  if (/[?&]format=mp31(?:&|$)/i.test(src)) {
+    return {
+      codec: 'MP3',
+      bitrate: '~96 kbps',
+      sampleRate: '44.1 kHz',
+      bitDepth: 'Lossy',
+      channels: 'Stereo',
+      tier: 'high-efficiency',
+      tierLabel: 'MP3 · High Efficiency',
+      sizeEstimateMb: 2,
+      isRealLossless: false,
+      requestedLabel,
+      deliveredFormat: 'MP3 (High Efficiency)',
+      fallbackReason,
+    };
+  }
+
+  return {
+    codec: 'MP3',
+    bitrate: 'Provider MP3 (320 / VBR)',
+    sampleRate: '44.1 kHz',
+    bitDepth: 'Lossy',
+    channels: 'Stereo',
+    tier: 'high-quality',
+    tierLabel: 'MP3 · High Quality',
+    sizeEstimateMb: 7,
+    isRealLossless: false,
+    requestedLabel,
+    deliveredFormat: 'MP3 (High Quality)',
+    fallbackReason:
+      fallbackReason ||
+      (requested === 'lossless' || requested === 'hi-res-lossless'
+        ? 'FLAC unavailable for this recording — delivered MP3 High Quality.'
+        : undefined),
+  };
 }
 
 export function directSource(track: UnifiedTrack) {

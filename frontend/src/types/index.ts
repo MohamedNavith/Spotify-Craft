@@ -18,7 +18,7 @@ export type StreamingQuality =
   | 'hi-res-lossless';
 
 export interface AudioStreamDetails {
-  codec: 'FLAC' | 'AAC' | 'MP3' | 'ALAC' | 'WAV';
+  codec: 'FLAC' | 'AAC' | 'MP3' | 'ALAC' | 'WAV' | 'LOCAL';
   bitrate: string;
   sampleRate: string;
   bitDepth: string;
@@ -27,6 +27,9 @@ export interface AudioStreamDetails {
   tierLabel: string;
   sizeEstimateMb: number;
   isRealLossless: boolean;
+  requestedLabel?: string;
+  deliveredFormat?: string;
+  fallbackReason?: string;
 }
 
 export interface UnifiedTrack {
@@ -99,6 +102,7 @@ export interface UnifiedSearchResult {
   albums: UnifiedAlbum[];
   artists: UnifiedArtist[];
   totalResults: number;
+  resolvedQuery?: string;
 }
 
 export interface UserProfile {

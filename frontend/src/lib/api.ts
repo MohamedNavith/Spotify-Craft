@@ -6,8 +6,160 @@ import {
   UnifiedTrack,
 } from '../types';
 import { CURATED_OFFICIAL_HITS, searchOfficialMusic } from './officialMusic';
+import { JamendoApiTrack, mapJamendoTrack, normalizeQuery } from './playlistCatalog';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '');
+
+interface ParsedSearchTarget {
+  textQuery: string;
+  jamendoTrackId?: string;
+  jamendoAlbumId?: string;
+  appleId?: string;
+  spotifyUrl?: string;
+}
+
+const TAG_HINTS: Record<string, string> = {
+  lofi: 'lofi',
+  'lo-fi': 'lofi',
+  chill: 'chillout',
+  chillout: 'chillout',
+  ambient: 'ambient',
+  electronic: 'electronic',
+  edm: 'electronic',
+  synth: 'electronic',
+  indian: 'indian',
+  hindi: 'indian',
+  tamil: 'indian',
+  bollywood: 'indian',
+  punjabi: 'indian',
+  carnatic: 'indian',
+  hindustani: 'indian',
+  pop: 'pop',
+  rock: 'rock',
+  jazz: 'jazz',
+  acoustic: 'acoustic',
+  hiphop: 'hiphop',
+  'hip hop': 'hiphop',
+  workout: 'electronic',
+  love: 'pop',
+};
+
+export function parseSearchInput(raw: string): ParsedSearchTarget {
+  const input = raw.trim();
+  if (!input) return { textQuery: '' };
+
+  const jamendoTrack = input.match(/jamendo\.com\/track\/(\d+)/i) || input.match(/jamen\.do\/t\/(\d+)/i);
+  if (jamendoTrack) {
+    const slug = input.split('/').pop()?.replace(/[-_]+/g, ' ') || '';
+    return { textQuery: slug || jamendoTrack[1], jamendoTrackId: jamendoTrack[1] };
+  }
+
+  const jamendoAlbum = input.match(/jamendo\.com\/album\/(\d+)/i);
+  if (jamendoAlbum) {
+    return { textQuery: input, jamendoAlbumId: jamendoAlbum[1] };
+  }
+
+  if (/music\.apple\.com/i.test(input)) {
+    try {
+      const parsed = new URL(input);
+      const trackParam = parsed.searchParams.get('i');
+      const idMatch = parsed.pathname.match(/\/id?(\d+)/i) || parsed.pathname.match(/\/(\d+)(?:$|\?)/);
+      const appleId = trackParam || idMatch?.[1];
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      const slugPart = parts.find((p, i) => i >= 2 && !/^\d+$/.test(p) && p !== 'album' && p !== 'song') || '';
+      return {
+        textQuery: slugPart.replace(/[-_]+/g, ' ') || input,
+        appleId: appleId || undefined,
+      };
+    } catch {}
+  }
+
+  const spotifyMatch =
+    input.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(track|album|playlist)\/([a-zA-Z0-9]+)/i) ||
+    input.match(/spotify:(track|album|playlist):([a-zA-Z0-9]+)/i);
+  if (spotifyMatch) {
+    return {
+      textQuery: spotifyMatch[2],
+      spotifyUrl: `https://open.spotify.com/${spotifyMatch[1].toLowerCase()}/${spotifyMatch[2]}`,
+    };
+  }
+
+  return { textQuery: input };
+}
+
+async function resolveSpotifyLinkMetadata(
+  spotifyUrl: string,
+  signal?: AbortSignal,
+): Promise<{ tracks: UnifiedTrack[]; textQuery: string | null }> {
+  try {
+    const res = await fetch(
+      `https://open.spotify.com/oembed?url=${encodeURIComponent(spotifyUrl)}`,
+      { signal },
+    );
+    if (!res.ok) return { tracks: [], textQuery: null };
+    const data = await res.json();
+    const rawTitle = typeof data.title === 'string' ? data.title.trim() : '';
+    if (!rawTitle) return { tracks: [], textQuery: null };
+    const [songPart, artistPart] = rawTitle.includes(' - ')
+      ? rawTitle.split(/\s+-\s+/, 2)
+      : [rawTitle, 'Spotify catalog'];
+    const id = spotifyUrl.split('/').pop() || rawTitle;
+    const track: UnifiedTrack = {
+      id: `spotify:${id}`,
+      provider: 'official',
+      providerTrackId: id,
+      title: songPart || rawTitle,
+      artistName: artistPart || 'Spotify catalog',
+      duration: 0,
+      streamUrl: null,
+      streamFormat: 'mp3',
+      artworkUrl: typeof data.thumbnail_url === 'string' ? data.thumbnail_url : null,
+      license: 'Spotify Official Link',
+      licenseUrl: spotifyUrl,
+      shareUrl: spotifyUrl,
+      explicit: false,
+    };
+    return { tracks: [track], textQuery: rawTitle };
+  } catch {
+    return { tracks: [], textQuery: null };
+  }
+}
+
+async function lookupAppleTrack(appleId: string, signal?: AbortSignal): Promise<UnifiedTrack[]> {
+  try {
+    const res = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(appleId)}&entity=song`, {
+      signal,
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.results || [])
+      .filter((r: any) => r.trackId && r.trackName)
+      .map((raw: any) => ({
+        id: `official:${raw.trackId}`,
+        provider: 'official' as const,
+        providerTrackId: String(raw.trackId),
+        title: raw.trackName,
+        artistName: raw.artistName || 'Unknown Artist',
+        artistId: raw.artistId ? `official:artist:${raw.artistId}` : undefined,
+        albumName: raw.collectionName || null,
+        albumId: raw.collectionId ? `official:album:${raw.collectionId}` : null,
+        duration: raw.trackTimeMillis ? Math.round(raw.trackTimeMillis / 1000) : 180,
+        streamUrl: null,
+        streamFormat: 'aac' as const,
+        artworkUrl: typeof raw.artworkUrl100 === 'string'
+          ? raw.artworkUrl100.replace('100x100bb', '600x600bb')
+          : null,
+        license: 'Apple Music Official Link',
+        licenseUrl: raw.trackViewUrl || 'https://music.apple.com',
+        shareUrl: raw.trackViewUrl || 'https://music.apple.com',
+        explicit: raw.trackExplicitness === 'explicit',
+        year: raw.releaseDate ? new Date(raw.releaseDate).getFullYear() : null,
+        genres: raw.primaryGenreName ? [raw.primaryGenreName] : [],
+      }));
+  } catch {
+    return [];
+  }
+}
 
 export async function searchTracks(
   query: string,
@@ -15,48 +167,66 @@ export async function searchTracks(
   reportFailure = false,
   signal?: AbortSignal,
 ): Promise<UnifiedSearchResult> {
-  // If a custom backend is configured, attempt backend search
+  const parsed = parseSearchInput(query);
+  let textQuery = parsed.textQuery;
+  const extraTracks: UnifiedTrack[] = [];
+
+  if (parsed.spotifyUrl) {
+    const sp = await resolveSpotifyLinkMetadata(parsed.spotifyUrl, signal);
+    extraTracks.push(...sp.tracks);
+    if (sp.textQuery) textQuery = sp.textQuery;
+  }
+  if (parsed.appleId) {
+    const apple = await lookupAppleTrack(parsed.appleId, signal);
+    extraTracks.push(...apple);
+    if (apple[0]) textQuery = `${apple[0].title} ${apple[0].artistName}`;
+  }
+
+  signal?.throwIfAborted();
+
   if (API_BASE) {
     try {
       const res = await fetch(
-        `${API_BASE}/api/search?q=${encodeURIComponent(query)}&limit=${limit}`, {signal},
+        `${API_BASE}/api/search?q=${encodeURIComponent(textQuery)}&limit=${limit}`,
+        { signal },
       );
       if (res.ok) {
         const data: UnifiedSearchResult = await res.json();
         if (Array.isArray(data?.tracks)) {
-          const tracks = data.tracks.filter(track => !track.id.startsWith('spotify:sample_'));
-          if (tracks.length > 0) return { ...data, tracks };
+          const tracks = data.tracks.filter((track) => !track.id.startsWith('spotify:sample_'));
+          if (tracks.length > 0) return { ...data, tracks: [...extraTracks, ...tracks] };
         }
       }
     } catch {
-      // Backend offline, fallback to Jamendo
+      signal?.throwIfAborted();
     }
   }
 
-  signal?.throwIfAborted();
-  const catalog = process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID
-    ? await searchJamendoDirect(query,limit,false,signal) : null;
-  signal?.throwIfAborted();
-  if (catalog?.tracks.length) return catalog;
-  // Fall back to catalog metadata only.
-  try {
-    const officialTracks = await searchOfficialMusic(query, limit, signal);
-    if (officialTracks && officialTracks.length > 0) {
-      return {
-        provider: 'official',
-        tracks: officialTracks,
-        albums: [],
-        artists: [],
-        totalResults: officialTracks.length,
-      };
-    }
-  } catch (err) {
-    console.warn('Client-side official search error:', err);
-  }
+  const [jamendoRes, officialRes] = await Promise.allSettled([
+    process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID
+      ? searchJamendoDirect(textQuery, limit, parsed, signal)
+      : Promise.resolve({ provider: 'jamendo' as const, tracks: [], albums: [], artists: [], totalResults: 0 }),
+    searchOfficialMusic(textQuery, limit, signal),
+  ]);
 
   signal?.throwIfAborted();
-  if (reportFailure && !catalog) throw new Error('No connected catalog');
-  return catalog || {provider: 'official', tracks: [], albums: [], artists: [], totalResults: 0};
+
+  const jamendoTracks = jamendoRes.status === 'fulfilled' ? jamendoRes.value.tracks : [];
+  const officialTracks = officialRes.status === 'fulfilled' ? officialRes.value : [];
+  const merged = [...extraTracks, ...jamendoTracks, ...officialTracks];
+
+  if (merged.length === 0 && reportFailure && jamendoRes.status === 'rejected' && officialRes.status === 'rejected') {
+    throw new Error('No connected catalog');
+  }
+
+  return {
+    provider: jamendoTracks.length ? 'jamendo' : 'official',
+    tracks: merged,
+    albums: [],
+    artists: [],
+    totalResults: merged.length,
+    resolvedQuery: textQuery || query,
+  };
 }
 
 export async function getTrack(id: string): Promise<UnifiedTrack> {
@@ -67,7 +237,8 @@ export async function getTrack(id: string): Promise<UnifiedTrack> {
 
 export async function getPlayback(id: string, signal?: AbortSignal, quality?: string): Promise<UnifiedPlayback> {
   const res = await fetch(
-    `${API_BASE}/api/tracks/${encodeURIComponent(id)}/playback?quality=${quality || 'none'}`, {signal},
+    `${API_BASE}/api/tracks/${encodeURIComponent(id)}/playback?quality=${quality || 'none'}`,
+    { signal },
   );
   if (!res.ok) throw new Error('Failed to get playback stream');
   return res.json();
@@ -97,62 +268,70 @@ export async function fetchTrendingTracks(): Promise<UnifiedTrack[]> {
   }
 }
 
-// Fallback Jamendo client-side fetcher if backend is not yet started
 async function searchJamendoDirect(
   query: string,
   limit: number,
-  reportFailure: boolean,
+  parsed: ParsedSearchTarget,
   signal?: AbortSignal,
 ): Promise<UnifiedSearchResult> {
-  try {
-    const clientId = process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID;
-    if (!clientId) throw new Error('Jamendo catalog is not configured');
-    const res = await fetch(
-      `https://api.jamendo.com/v3.0/tracks/?client_id=${clientId}&format=json&limit=${limit}&namesearch=${encodeURIComponent(
-        query,
-      )}&include=musicinfo&order=popularity_total&audioformat=mp32`, {signal},
-    );
+  const clientId = process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID;
+  if (!clientId) throw new Error('Jamendo catalog is not configured');
+
+  const fetchBatch = async (params: Record<string, string>): Promise<UnifiedTrack[]> => {
+    const qs = new URLSearchParams({
+      client_id: clientId,
+      format: 'json',
+      limit: String(limit),
+      include: 'musicinfo',
+      audioformat: 'mp32',
+      ...params,
+    });
+    const res = await fetch(`https://api.jamendo.com/v3.0/tracks/?${qs}`, { signal });
     if (!res.ok) throw new Error('Song catalog unavailable');
     const data = await res.json();
     if (data.headers?.status === 'failed') throw new Error('Song catalog unavailable');
+    return (data.results || []).map((raw: JamendoApiTrack) => mapJamendoTrack(raw));
+  };
 
-    const tracks: UnifiedTrack[] = (data.results || []).map((raw: any) => ({
-      id: `jamendo:${raw.id}`,
-      provider: 'jamendo',
-      providerTrackId: String(raw.id),
-      title: raw.name,
-      artistName: raw.artist_name,
-      artistId: `jamendo:${raw.artist_id}`,
-      albumName: raw.album_name,
-      albumId: `jamendo:${raw.album_id}`,
-      duration: raw.duration,
-      streamUrl: raw.audio,
-      streamFormat: 'mp3',
-      artworkUrl: raw.image || raw.album_image,
-      audioDownloadAllowed: raw.audiodownload_allowed === true,
-      license: raw.license_ccurl || 'Creative Commons',
-      licenseUrl: raw.license_ccurl,
-
-      explicit: false,
-      year: raw.releasedate ? new Date(raw.releasedate).getFullYear() : null,
-      genres: raw.musicinfo?.tags?.genres || [],
-    }));
-
-    return {
-      provider: 'jamendo',
-      tracks,
-      albums: [],
-      artists: [],
-      totalResults: tracks.length,
-    };
-  } catch (error) {
-    if (reportFailure) throw error;
-    return {
-      provider: 'jamendo',
-      tracks: [],
-      albums: [],
-      artists: [],
-      totalResults: 0,
-    };
+  if (parsed.jamendoTrackId) {
+    const tracks = await fetchBatch({ id: parsed.jamendoTrackId });
+    return { provider: 'jamendo', tracks, albums: [], artists: [], totalResults: tracks.length };
   }
+  if (parsed.jamendoAlbumId) {
+    const tracks = await fetchBatch({ album_id: parsed.jamendoAlbumId });
+    return { provider: 'jamendo', tracks, albums: [], artists: [], totalResults: tracks.length };
+  }
+
+  const norm = normalizeQuery(query);
+  const tagKey = Object.keys(TAG_HINTS).find((k) => norm.split(' ').includes(k));
+  const calls: Promise<UnifiedTrack[]>[] = [
+    fetchBatch({ search: query, order: 'relevance' }),
+  ];
+  if (tagKey) {
+    calls.push(fetchBatch({ tags: TAG_HINTS[tagKey], boost: 'popularity_total' }));
+  }
+
+  const settled = await Promise.allSettled(calls);
+  if (settled.every((s) => s.status === 'rejected')) {
+    signal?.throwIfAborted();
+    throw (settled[0] as PromiseRejectedResult).reason;
+  }
+
+  const map = new Map<string, UnifiedTrack>();
+  for (const res of settled) {
+    if (res.status === 'fulfilled') {
+      for (const track of res.value) {
+        if (!map.has(track.id)) map.set(track.id, track);
+      }
+    }
+  }
+
+  const tracks = [...map.values()];
+  return {
+    provider: 'jamendo',
+    tracks,
+    albums: [],
+    artists: [],
+    totalResults: tracks.length,
+  };
 }

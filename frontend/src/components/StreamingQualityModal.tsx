@@ -50,8 +50,15 @@ export function QualityOptions() {
         <div className="grid gap-1 rounded-xl bg-spotify-elevated p-4 text-sm">
           <strong className="truncate">{currentTrack.title}</strong>
           <span className="text-spotify-subtext">
-            {audioStreamDetails ? `Requested stream · ${audioStreamDetails.tierLabel}` : 'Stream details unavailable'}
+            {audioStreamDetails
+              ? `Requested: ${audioStreamDetails.requestedLabel || options.find(o => o.id === streamingQuality)?.title || 'High Quality'} · Delivered: ${audioStreamDetails.deliveredFormat || audioStreamDetails.tierLabel}`
+              : currentTrack.streamUrl
+                ? 'Loading stream format…'
+                : 'Catalog metadata only — no playable stream'}
           </span>
+          {audioStreamDetails?.fallbackReason && (
+            <span className="text-xs text-amber-300">{audioStreamDetails.fallbackReason}</span>
+          )}
         </div>
       )}
       {pending && (

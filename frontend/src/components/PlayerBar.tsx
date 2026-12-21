@@ -243,6 +243,7 @@ export default function PlayerBar() {
                   <button
                     onClick={() => setIsQualityModalOpen(true)}
                     title="Audio settings"
+                    aria-label="Audio settings"
                     className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider shrink-0 transition-transform active:scale-95 cursor-pointer border ${
                       audioStreamDetails?.isRealLossless
                         ? 'bg-amber-500/15 text-amber-300 border-amber-500/30 shadow-[0_0_8px_rgba(245,158,11,0.25)]'
@@ -251,7 +252,7 @@ export default function PlayerBar() {
                         : 'bg-white/10 hover:bg-white/15 text-white/70 hover:text-white border-white/15'
                     }`}
                   >
-                    Audio
+                    {audioStreamDetails?.isRealLossless ? 'FLAC' : 'Audio'}
                   </button>
                 </div>
                 <span className="text-spotify-subtext text-xs truncate mt-0.5">

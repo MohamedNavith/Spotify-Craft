@@ -22,7 +22,8 @@ export function useSongSearch(input: string, limit = 20) {
     const timer = setTimeout(async () => {
       try {
         const remote = await searchTracks(query, limit, true, controller.signal);
-        const tracks = rankSongs(query, [...local, ...remote.tracks], limit);
+        const rankQuery = remote.resolvedQuery || query;
+        const tracks = rankSongs(rankQuery, [...local, ...remote.tracks], limit);
         if (active) setResult({ query, tracks, loading: false, failed: false });
       } catch {
         if (active) setResult({ query, tracks: local, loading: false, failed: true });

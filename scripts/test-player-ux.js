@@ -158,6 +158,11 @@ async function run() {
     const restored = await measurePreset('Flat');
     assert(Math.abs(restored - flat) < flat * 0.05, 'Returning to Flat did not restore output level');
     console.log('EQ output RMS', { flat, rock, restored });
+    await page.getByRole('switch', { name: /Audio effects/i }).click();
+    const tOff0 = await page.evaluate(() => document.querySelector('audio').currentTime);
+    await page.waitForFunction((t) => document.querySelector('audio').currentTime > t + 0.15, tOff0);
+    const reenabled = await measurePreset('Flat');
+    assert(reenabled > 0.02, 'Re-enabling EQ after disabling went silent');
     await button('Done').click();
     await page.getByTitle('Toggle 30-second previews').click();
     await page.evaluate(() => { document.querySelector('audio').currentTime = 30.1; });
@@ -186,8 +191,16 @@ async function run() {
     assert.equal(await page.getByLabel('Artist Name').inputValue(), '');
     assert.equal(await page.locator('#rights').isChecked(), false);
     assert(!await page.evaluate(() => localStorage['wavelength_listening_history:qa'].includes('blob:')));
+
+    await page.goto(url('search/'));
+    await page.getByRole('textbox', { name: 'Search the catalog' }).fill('arjit');
+    await page.getByText(/Arijit Singh/i).first().waitFor();
+    await button('Playable').click();
+    await page.getByRole('textbox', { name: 'Search the catalog' }).fill('afterglow');
+    await page.getByRole('button', { name: /^Play Afterglow/ }).first().waitFor();
+
     assert.deepEqual(errors, []);
-    console.log('Escape, invalid audio recovery and upload reset passed.');
+    console.log('Escape, invalid audio recovery, search Playable filter and upload reset passed.');
   } finally {
     await browser.close();
   }

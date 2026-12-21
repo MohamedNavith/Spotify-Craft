@@ -6,7 +6,7 @@ import { playsFromSource } from '../lib/offlineStorage';
 
 import { useEffect, useRef } from 'react';
 import { resolveVideoIdAsync } from '../lib/dynamicResolver';
-import { refreshSource } from '../lib/playbackSource';
+import { describeStreamQuality, isFlacUrl, isPlayableTrack, refreshSource } from '../lib/playbackSource';
 import { resolveVideoId } from '../lib/videoResolver';
 import { useAuthStore } from '../stores/useAuthStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
@@ -14,6 +14,9 @@ import { usePlayerStore } from '../stores/usePlayerStore';
 export default function AudioEngine() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const recoveryNonce = useRef<number | null>(null);
+  const flacFallbackNonce = useRef<number | null>(null);
+  const fallbackReasonRef = useRef<string | undefined>(undefined);
+  const pendingResumeTimeRef = useRef<number | null>(null);
   const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
   const prevTrackIdRef = useRef<string | null>(null);
   const loadedSrcRef = useRef<string | null>(null);
@@ -171,15 +174,14 @@ export default function AudioEngine() {
       if (isNewTrack || isNewRequest) {
         // Changing or replaying a track: ALWAYS start from 0:00!
         prevTrackIdRef.current = currentTrack.id;
+        fallbackReasonRef.current = undefined;
+        pendingResumeTimeRef.current = null;
         audio.currentTime = 0;
         setProgress(0);
       } else {
-        // If same track received its full master stream: preserve playback position cleanly
-        if (prevTime < 2) {
-          audio.currentTime = 0;
-        } else if (prevTime < (currentTrack.duration || 300)) {
-          audio.currentTime = prevTime;
-        }
+        // Defer resume time until onLoadedMetadata so browsers do not ignore seeks at readyState 0.
+        pendingResumeTimeRef.current =
+          prevTime > 1.5 && prevTime < (currentTrack.duration || 300) ? prevTime : null;
       }
 
       playAudio(audio);
@@ -187,6 +189,8 @@ export default function AudioEngine() {
       // Same track & stream restarted (e.g. Repeat All on a 1-song queue or Repeat One via Next)
       prevTrackIdRef.current = currentTrack.id;
       prevPlaybackNonceRef.current = playbackNonce;
+      fallbackReasonRef.current = undefined;
+      pendingResumeTimeRef.current = null;
       setProgress(0);
       audio.currentTime = 0;
       playAudio(audio);
@@ -353,12 +357,28 @@ export default function AudioEngine() {
           }
         }}
         onLoadedMetadata={() => {
-          if (audioRef.current) {
-            const d = audioRef.current.duration;
-            if (isFinite(d) && d > 0) {
-              setDuration(d);
-            }
+          const audio = audioRef.current;
+          if (!audio || !currentTrack) return;
+          const d = audio.duration;
+          if (isFinite(d) && d > 0) {
+            setDuration(d);
           }
+          if (pendingResumeTimeRef.current !== null) {
+            const target = pendingResumeTimeRef.current;
+            pendingResumeTimeRef.current = null;
+            const upper = isFinite(d) && d > 1 ? d - 0.5 : target;
+            audio.currentTime = Math.max(0, Math.min(target, upper));
+            setProgress(audio.currentTime);
+          }
+          const store = usePlayerStore.getState();
+          store.setAudioStreamDetails(
+            describeStreamQuality(
+              currentTrack,
+              store.streamingQuality,
+              audio.currentSrc || currentTrack.streamUrl,
+              fallbackReasonRef.current,
+            ),
+          );
         }}
         onDurationChange={() => {
           if (audioRef.current) {
@@ -383,10 +403,27 @@ export default function AudioEngine() {
             notify('Offline. Playback will retry when you reconnect.');
             return;
           }
+          // Fall back cleanly from unavailable FLAC streams to high-quality MP3 instead of failing.
+          if (currentTrack.provider === 'jamendo' && isFlacUrl(source) && flacFallbackNonce.current !== playbackNonce) {
+            flacFallbackNonce.current = playbackNonce;
+            const fallbackUrl = await refreshSource(currentTrack, 'high-quality', AbortSignal.timeout(8000)).catch(() => null);
+            if (!stillCurrent()) return;
+            if (fallbackUrl && fallbackUrl !== source) {
+              fallbackReasonRef.current = 'FLAC unavailable for this recording — delivered MP3 High Quality.';
+              notify('FLAC unavailable for this track — switched to MP3 High Quality.');
+              usePlayerStore.setState({
+                currentTrack: { ...currentTrack, streamUrl: fallbackUrl },
+                audioStreamDetails: null,
+              });
+              return;
+            }
+          }
           // Retry a remote stream once. A stale response must never replace a newer song.
           if ((!isLocalOrOffline || currentTrack.provider === 'jamendo') && recoveryNonce.current !== playbackNonce) {
             recoveryNonce.current = playbackNonce;
-            const fresh = await refreshSource(currentTrack, usePlayerStore.getState().streamingQuality, AbortSignal.timeout(8000)).catch(() => null);
+            const stateQuality = usePlayerStore.getState().streamingQuality;
+            const retryQuality = isFlacUrl(source) ? 'high-quality' : stateQuality;
+            const fresh = await refreshSource(currentTrack, retryQuality, AbortSignal.timeout(8000)).catch(() => null);
             if (!stillCurrent()) return;
             if (fresh && fresh !== source) {
               usePlayerStore.setState({
@@ -397,6 +434,15 @@ export default function AudioEngine() {
             }
           }
           if (stillCurrent()) {
+            const store = usePlayerStore.getState();
+            const hasMorePlayable =
+              currentTrack.provider !== 'upload' &&
+              store.queue.filter((item, idx) => idx !== store.queueIndex && isPlayableTrack(item)).length > 0;
+            if (hasMorePlayable) {
+              notify(`Skipped "${currentTrack.title}" (stream unavailable).`);
+              store.nextTrack();
+              return;
+            }
             setIsPlaying(false);
             notify(currentTrack.provider === 'upload'
               ? 'This file could not be played. Try another audio file.'
