@@ -2,7 +2,7 @@ import { scopedKey, savePreference } from '../lib/preferences';
 import { notify } from '../lib/notice';
 import { getLikedTracks, saveLikedTrack, removeLikedTrack } from '../lib/userPlaylists';
 import { create } from 'zustand';
-import { directSource, refreshSource } from '../lib/playbackSource';
+import { catalogOnly, directSource, isPlayableTrack, refreshSource } from '../lib/playbackSource';
 let resolving: AbortController | undefined;
 import { resolveVideoId } from '../lib/videoResolver';
 import { AudioStreamDetails, StreamingQuality, UnifiedPlayback, UnifiedTrack } from '../types';
@@ -243,6 +243,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const instantVideoId = resolveVideoId(track.title, track.artistName);
     const nextNonce = state.playbackNonce + 1;
     resolving?.abort();
+    if (catalogOnly(track)) {
+      set({
+        currentTrack: { ...track, streamUrl: null }, audioStreamDetails: null,
+        queue: newQueue, queueIndex: Math.max(index, 0), history: updatedHist,
+        seekTarget: null, isPlaying: false, progress: 0, duration: track.duration || 0,
+        dynamicVideoId: instantVideoId, playbackNonce: nextNonce,
+      });
+      notify(`"${track.title}" is catalog metadata only. Choose a playable track or open its official link.`);
+      return;
+    }
     const source = directSource(track);
     set({
       currentTrack: {...track,streamUrl:source}, audioStreamDetails:null,
@@ -317,23 +327,51 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       return;
     }
 
-    let nextIndex = queueIndex + 1;
-    if (nextIndex >= queue.length) {
-      if (repeatMode === 'all') {
-        nextIndex = 0;
-      } else {
-        // Rewind underlying media to 0:00 at queue end so manual resume plays from start.
-        set({ isPlaying: false, progress: 0, seekTarget: 0 });
+    const skipped: string[] = [];
+    if (isShuffled && queue.length > 1) {
+      const playableCandidates = queue
+        .map((item, idx) => ({ item, idx }))
+        .filter(({ item, idx }) => idx !== queueIndex && isPlayableTrack(item));
+      if (playableCandidates.length > 0) {
+        const chosen = playableCandidates[Math.floor(Math.random() * playableCandidates.length)];
+        state.setTrack(chosen.item, queue, chosen.idx);
         return;
       }
+      set({ isPlaying: false, progress: 0, seekTarget: 0 });
+      notify('No other playable tracks available in queue.');
+      return;
     }
 
-    if (isShuffled && queue.length > 1) {
-      const candidates = queue.map((_, idx) => idx).filter((idx) => idx !== queueIndex);
-      nextIndex = candidates[Math.floor(Math.random() * candidates.length)];
+    let steps = 0;
+    let candidateIdx = queueIndex;
+    while (steps < queue.length) {
+      candidateIdx += 1;
+      steps += 1;
+      if (candidateIdx >= queue.length) {
+        if (repeatMode === 'all') {
+          candidateIdx = 0;
+        } else {
+          if (skipped.length > 0) {
+            notify(`Skipped "${skipped[0]}"${skipped.length > 1 ? ` (+${skipped.length - 1} more)` : ''} (unavailable).`);
+          }
+          // Rewind underlying media to 0:00 at queue end so manual resume plays from start.
+          set({ isPlaying: false, progress: 0, seekTarget: 0 });
+          return;
+        }
+      }
+      const candidate = queue[candidateIdx];
+      if (candidate && isPlayableTrack(candidate)) {
+        if (skipped.length > 0) {
+          notify(`Skipped "${skipped[0]}"${skipped.length > 1 ? ` (+${skipped.length - 1} more)` : ''} — no playable stream.`);
+        }
+        state.setTrack(candidate, queue, candidateIdx);
+        return;
+      }
+      if (candidate) skipped.push(candidate.title);
     }
 
-    state.setTrack(queue[nextIndex], queue, nextIndex);
+    notify('Skipped unavailable tracks; no playable songs in queue.');
+    set({ isPlaying: false, progress: 0, seekTarget: 0 });
   },
 
   prevTrack: () => {
@@ -347,8 +385,25 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       return;
     }
 
-    const prevIndex = queueIndex > 0 ? queueIndex - 1 : queue.length - 1;
-    state.setTrack(queue[prevIndex], queue, prevIndex);
+    const skipped: string[] = [];
+    let steps = 0;
+    let candidateIdx = queueIndex;
+    while (steps < queue.length) {
+      candidateIdx = candidateIdx > 0 ? candidateIdx - 1 : queue.length - 1;
+      steps += 1;
+      const candidate = queue[candidateIdx];
+      if (candidate && isPlayableTrack(candidate)) {
+        if (skipped.length > 0) {
+          notify(`Skipped "${skipped[0]}"${skipped.length > 1 ? ` (+${skipped.length - 1} more)` : ''} — no playable stream.`);
+        }
+        state.setTrack(candidate, queue, candidateIdx);
+        return;
+      }
+      if (candidate) skipped.push(candidate.title);
+    }
+
+    notify('No playable songs in queue.');
+    set({ isPlaying: false, progress: 0, seekTarget: 0 });
   },
 
   seek: (seconds) => {
@@ -411,13 +466,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   hydratePlayer: () => {
     if (typeof window === 'undefined') return;
     try {
-      const level = Number(localStorage.getItem(scopedKey('volume')) ?? '0.8');
+      const rawVol = localStorage.getItem(scopedKey('volume'));
+      const parsedVol = rawVol !== null && rawVol.trim() !== '' ? Number(rawVol) : NaN;
+      const level = Number.isFinite(parsedVol) && parsedVol >= 0 && parsedVol <= 1 ? parsedVol : 0.8;
       const repeat = localStorage.getItem(scopedKey('wavelength_repeat_mode'));
       const quality = localStorage.getItem(scopedKey('wavelength_streaming_quality')) as StreamingQuality | null;
       const offset = Number(localStorage.getItem(scopedKey('wl_lyrics_sync_offset')));
       set({
         history: getInitialHistory(),
-        volume: level >= 0 && level <= 1 ? level : 0.8,
+        volume: level,
         isMuted: localStorage.getItem(scopedKey('mute')) === 'true',
         tabHistory: getInitialTabHistory(),
         likedTrackIds: new Set(getLikedTracks().map(track => track.id)),

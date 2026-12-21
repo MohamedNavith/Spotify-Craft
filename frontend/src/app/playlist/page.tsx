@@ -1,6 +1,7 @@
 'use client';
 
-import { catalogOnly } from '../../lib/playbackSource';
+import { catalogOnly, getTrackAvailability } from '../../lib/playbackSource';
+import { ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -57,11 +58,11 @@ function Collection({ id }: { id: string }) {
   useEffect(() => {
     const abort = new AbortController();
     const refresh = () => setList(localPlaylists().find((p) => p.id === id));
-    const remoteId = /^jamendo-list-(\d+)$/.exec(id);
+    const remoteId = /^jamendo-(?:list|mix)-(.+)$/.exec(id);
     if (remoteId) {
       setLoading(true);
       setError(false);
-      loadPublicPlaylist(remoteId[1], abort.signal)
+      loadPublicPlaylist(id, abort.signal)
         .then((value) => {
           if (!abort.signal.aborted) setList(value);
         })
@@ -99,10 +100,26 @@ function Collection({ id }: { id: string }) {
   const playable = tracks.filter((track) => !catalogOnly(track));
   const activeQueue =
     !!currentTrack &&
-    playable.length === queue.length &&
-    playable.every((track, index) => track.id === queue[index].id);
+    ((playable.length === queue.length && playable.every((track, index) => track.id === queue[index].id)) ||
+      (tracks.length === queue.length && tracks.every((track, index) => track.id === queue[index].id)));
   const playingList = activeQueue && isPlaying;
   const editable = getUserPlaylists().some((p) => p.id === id);
+
+  const startPlaylistPlayback = () => {
+    if (activeQueue) {
+      togglePlay();
+      return;
+    }
+    const firstPlayableIndex = tracks.findIndex((track) => !catalogOnly(track));
+    if (firstPlayableIndex < 0) return;
+    const skippedCount = tracks.length - playable.length;
+    if (skippedCount > 0) {
+      notify(
+        `Playing available tracks (${skippedCount} catalog-only ${skippedCount === 1 ? 'track' : 'tracks'} skipped in queue).`,
+      );
+    }
+    setTrack(tracks[firstPlayableIndex], tracks, firstPlayableIndex);
+  };
 
   const handleRenameSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,7 +219,7 @@ function Collection({ id }: { id: string }) {
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               disabled={!playable.length}
-              onClick={() => (activeQueue ? togglePlay() : setTrack(playable[0], playable))}
+              onClick={startPlaylistPlayback}
               className="flex w-fit items-center gap-2 rounded-full bg-spotify-green px-5 py-2 text-sm font-bold text-black disabled:opacity-50"
             >
               {playingList ? <Pause size={16} /> : <Play size={16} />}
@@ -274,27 +291,29 @@ function Collection({ id }: { id: string }) {
       )}
       <ol>
         {tracks.slice(0, limit).map((track, index) => {
-          const position = playable.length === tracks.length ? index : playable.indexOf(track);
+          const isUnplayable = catalogOnly(track);
+          const avail = getTrackAvailability(track);
+          const isTrackCurrent = currentTrack?.id === track.id;
           return (
             <li key={`${track.id}-${index}`} className="flex items-center border-b border-spotify-border/40">
               <span aria-hidden="true" className="w-6 text-center text-xs text-spotify-subtext">
                 {index + 1}
               </span>
               <button
-                disabled={position < 0}
+                disabled={isUnplayable}
                 className="wl-list-row flex-1 text-left disabled:cursor-default"
                 onClick={() =>
-                  activeQueue && queueIndex === position ? togglePlay() : setTrack(track, playable, position)
+                  activeQueue && queueIndex === index ? togglePlay() : setTrack(track, tracks, index)
                 }
-                aria-current={activeQueue && queueIndex === position ? 'true' : undefined}
+                aria-current={isTrackCurrent ? 'true' : undefined}
               >
                 <span className="sr-only">
-                  {position < 0 ? '' : playingList && queueIndex === position ? 'Pause ' : 'Play '}
+                  {isUnplayable ? '' : isTrackCurrent && isPlaying ? 'Pause ' : 'Play '}
                 </span>
                 <span className="min-w-0">
                   <strong
                     className={
-                      activeQueue && queueIndex === position
+                      isTrackCurrent
                         ? 'block truncate text-spotify-green'
                         : 'block truncate'
                     }
@@ -303,10 +322,21 @@ function Collection({ id }: { id: string }) {
                   </strong>
                   <span className="text-xs text-spotify-subtext">
                     {track.artistName}
-                    {position < 0 && ' · Catalog only'}
+                    {isUnplayable && ' · Catalog only'}
                   </span>
                 </span>
               </button>
+              {isUnplayable && avail.externalUrl && (
+                <a
+                  href={avail.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mr-2 inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/20 shrink-0"
+                >
+                  <span>Official link</span>
+                  <ExternalLink size={11} aria-hidden />
+                </a>
+              )}
               {editable && (
                 <div className="flex items-center gap-0.5 pr-1">
                   <button

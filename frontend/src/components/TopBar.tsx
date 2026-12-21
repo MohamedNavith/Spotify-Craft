@@ -15,7 +15,8 @@ import {
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { searchOfficialMusic } from '../lib/officialMusic';
+import { searchTracks } from '../lib/api';
+import { catalogOnly, getTrackAvailability } from '../lib/playbackSource';
 import { useAuthStore } from '../stores/useAuthStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { UnifiedTrack } from '../types';
@@ -86,11 +87,12 @@ export default function TopBar({
     const local = localTracks(query,6);
     setSuggestions(local);
     setIsDropdownOpen(true);
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const results = await searchOfficialMusic(query.trim(), 6);
+        const res = await searchTracks(query.trim(), 8, false, controller.signal);
         if (!active) return;
-        setSuggestions(rankSongs(query, [...local, ...results], 6));
+        setSuggestions(rankSongs(res.resolvedQuery || query, [...local, ...res.tracks], 6));
       } catch {
         if (active) setSuggestions(local);
       }
@@ -98,6 +100,7 @@ export default function TopBar({
 
     return () => {
       active = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [query]);
@@ -132,7 +135,12 @@ export default function TopBar({
   };
 
   const handleSelectTrack = (track: UnifiedTrack) => {
-    setTrack(track, suggestions);
+    if (catalogOnly(track)) {
+      setIsDropdownOpen(false);
+      router.push(`/search?q=${encodeURIComponent(`${track.title} ${track.artistName}`)}`);
+      return;
+    }
+    setTrack(track, suggestions.filter((item) => !catalogOnly(item)));
     setIsDropdownOpen(false);
   };
 
@@ -241,7 +249,10 @@ export default function TopBar({
             </span>
 
             {playlistMatches.map(list => <PlaylistRow key={list.id} list={list} onSelect={()=>setIsDropdownOpen(false)}/>)}
-            {suggestions.map((track) => (
+            {suggestions.map((track) => {
+              const availability = getTrackAvailability(track);
+              const unplayable = catalogOnly(track);
+              return (
               <div
                 key={track.id}
                 onClick={() => handleSelectTrack(track)}
@@ -266,23 +277,42 @@ export default function TopBar({
                       {track.title}
                     </span>
                     <span className="text-spotify-subtext text-[11px] truncate">
-                      {track.artistName}
+                      {track.artistName} · {availability.label}
                     </span>
                   </div>
                 </div>
 
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleSelectTrack(track);
-                  }}
-                  aria-label={'Play '+track.title}
-                  className="focus-visible:opacity-100 w-8 h-8 rounded-full bg-spotify-green hover:bg-spotify-green-hover text-black flex items-center justify-center opacity-0 group-hover:opacity-100 shadow transition-all hover:scale-105 shrink-0"
-                >
-                  <Play className="w-4 h-4 fill-black ml-0.5" />
-                </button>
+                {unplayable ? (
+                  availability.externalUrl ? (
+                    <a
+                      href={availability.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white shrink-0"
+                    >
+                      Official ↗
+                    </a>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] text-spotify-subtext shrink-0">
+                      Catalog only
+                    </span>
+                  )
+                ) : (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSelectTrack(track);
+                    }}
+                    aria-label={'Play '+track.title}
+                    className="focus-visible:opacity-100 w-8 h-8 rounded-full bg-spotify-green hover:bg-spotify-green-hover text-black flex items-center justify-center opacity-0 group-hover:opacity-100 shadow transition-all hover:scale-105 shrink-0"
+                  >
+                    <Play className="w-4 h-4 fill-black ml-0.5" />
+                  </button>
+                )}
               </div>
-            ))}
+              );
+            })}
 
             <button
               onClick={() => {

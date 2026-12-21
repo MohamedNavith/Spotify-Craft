@@ -1,11 +1,17 @@
 'use client';
 
-import { Heart, Pause, Play, Search, X } from 'lucide-react';
+import { ExternalLink, Heart, Pause, Play, Search, X } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import CatalogSkeleton from '../../components/CatalogSkeleton';
 import TrackCard from '../../components/TrackCard';
 import PlaylistRow from '../../components/PlaylistRow';
+import {
+  catalogOnly,
+  classifyTrackVariant,
+  getTrackAvailability,
+  trackVariantBadge,
+} from '../../lib/playbackSource';
 import { findPlaylists, PlaylistSummary, searchPublicPlaylists } from '../../lib/playlistCatalog';
 import { useSongSearch } from '../../lib/useSongSearch';
 import { usePlayerStore } from '../../stores/usePlayerStore';
@@ -99,13 +105,18 @@ export default function SearchPage() {
 function SearchContent() {
   const urlQuery = useSearchParams().get('q') || '';
   const [query, setQuery] = useState(urlQuery);
-  const [filter, setFilter] = useState<'All'|'Songs'|'Playlists'>('All');
+  const [filter, setFilter] = useState<'All' | 'Playable' | 'Songs' | 'Playlists'>('All');
   const [remote,setRemote] = useState<PlaylistSummary[]>([]);
   const [remoteState,setRemoteState] = useState('idle');
   const local = findPlaylists(query);
-  const lists = [...local,...remote];
+  const allLists = [...local, ...remote];
+  const lists =
+    filter === 'Playable'
+      ? allLists.filter((list) => !list.id.startsWith('collection-') && !list.id.startsWith('daily-mix-'))
+      : allLists;
   const {tracks,loading:isLoading,failed} = useSongSearch(filter === 'Playlists' ? '' : query);
-  const results = {tracks};
+  const visibleTracks = filter === 'Playable' ? tracks.filter((t) => !catalogOnly(t)) : tracks;
+  const results = { tracks: visibleTracks };
   const currentTrack = usePlayerStore(state => state.currentTrack);
   const isPlaying = usePlayerStore(state => state.isPlaying);
   const setTrack = usePlayerStore(state => state.setTrack);
@@ -145,7 +156,7 @@ function SearchContent() {
           onChange={(e) => setQuery(e.target.value)}
           id="catalog-query"
           aria-label="Search the catalog"
-          placeholder="Songs, artists, or playlists"
+          placeholder="Songs, artists, albums, or track links"
           className="w-full h-12 bg-[#242424] hover:bg-[#2a2a2a] focus:bg-[#2a2a2a] text-white text-sm pl-11 pr-10 rounded-full outline-none border border-transparent focus:border-white/40 transition-all shadow-inner placeholder:text-spotify-subtext"
         />
         {query && (
@@ -160,7 +171,7 @@ function SearchContent() {
       </div>
 
       <div className="flex flex-col gap-6">
-        <div aria-label="Result types" className="flex gap-2">{(['All','Songs','Playlists'] as const).map(type =>
+        <div aria-label="Result types" className="flex flex-wrap gap-2">{(['All', 'Playable', 'Songs', 'Playlists'] as const).map(type =>
           <button type="button" key={type} aria-pressed={filter===type} className="wl-filter" onClick={()=>setFilter(type)}>{type}</button>
         )}</div>
         {filter !== 'Songs' && lists.length > 0 && <section aria-label="Playlist results"><div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-xl font-bold text-spotify-text">Playlists</h2>
@@ -204,7 +215,14 @@ function SearchContent() {
         )}
 
         {/* If query has results */}
-        {query.trim() && results && results.tracks.length > 0 && (
+        {query.trim() && results && results.tracks.length > 0 && (() => {
+          const topUnplayable = topTrack ? catalogOnly(topTrack) : false;
+          const topAvail = topTrack ? getTrackAvailability(topTrack) : null;
+          const topVariant = topTrack
+            ? trackVariantBadge(classifyTrackVariant(topTrack.title, topTrack.artistName, topTrack.albumName))
+            : null;
+          const playableQueue = results.tracks.filter((item) => !catalogOnly(item));
+          return (
           <div className="flex flex-col gap-8">
             {/* Top Result + Songs Table */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -213,8 +231,15 @@ function SearchContent() {
                 <div className="lg:col-span-5 flex flex-col gap-3">
                   <h2 className="text-xl font-bold text-white">Top result</h2>
                   <div
-                    onClick={() => setTrack(topTrack, results.tracks)}
-                    className="group bg-spotify-card hover:bg-spotify-hover p-5 rounded-lg transition-colors cursor-pointer flex flex-col justify-between h-56 relative shadow-lg"
+                    onClick={() => {
+                      if (!topUnplayable) {
+                        if (currentTrack?.id === topTrack.id) togglePlay();
+                        else setTrack(topTrack, playableQueue);
+                      }
+                    }}
+                    className={`group bg-spotify-card hover:bg-spotify-hover p-5 rounded-lg transition-colors flex flex-col justify-between h-56 relative shadow-lg ${
+                      topUnplayable ? 'cursor-default' : 'cursor-pointer'
+                    }`}
                   >
                     <div className="w-24 h-24 rounded overflow-hidden bg-spotify-elevated shadow-md">
                       {topTrack.artworkUrl ? (
@@ -230,36 +255,57 @@ function SearchContent() {
                       )}
                     </div>
 
-                    <div className="flex flex-col min-w-0">
+                    <div className="flex flex-col min-w-0 pr-14">
                       <h3 className="text-white font-black text-2xl truncate">
                         {topTrack.title}
                       </h3>
-                      <div className="flex items-center gap-2 mt-1 text-xs">
-                        <span className="text-spotify-subtext font-semibold">
+                      <div className="flex flex-wrap items-center gap-2 mt-1 text-xs">
+                        <span className="text-spotify-subtext font-semibold truncate">
                           {topTrack.artistName}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full bg-black/60 text-white font-bold uppercase text-[10px]">
-                          Song
+                        <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                          topUnplayable ? 'bg-white/10 text-spotify-subtext' : 'bg-spotify-green/20 text-spotify-green'
+                        }`}>
+                          {topAvail?.label}
                         </span>
+                        {topVariant && (
+                          <span className="px-2 py-0.5 rounded-full bg-white/10 text-white/80 font-bold text-[10px]">
+                            {topVariant}
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    {/* Floating green play button */}
-                    <button
-                      aria-label={(currentTrack?.id === topTrack.id && isPlaying ? 'Pause ' : 'Play ') + topTrack.title}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (currentTrack?.id === topTrack.id) togglePlay();
-                        else setTrack(topTrack, results.tracks);
-                      }}
-                      className="absolute bottom-5 right-5 w-12 h-12 rounded-full bg-spotify-green hover:bg-spotify-green-hover text-black flex items-center justify-center shadow-2xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all hover:scale-105 active:scale-95"
-                    >
-                      {currentTrack?.id === topTrack.id && isPlaying ? (
-                        <Pause className="w-5 h-5 fill-black" />
-                      ) : (
-                        <Play className="w-5 h-5 fill-black ml-0.5" />
-                      )}
-                    </button>
+                    {topUnplayable ? (
+                      topAvail?.externalUrl && (
+                        <a
+                          href={topAvail.externalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute bottom-5 right-5 inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-bold text-black hover:scale-105 transition-transform"
+                        >
+                          <span>Official link</span>
+                          <ExternalLink size={13} aria-hidden />
+                        </a>
+                      )
+                    ) : (
+                      <button
+                        aria-label={(currentTrack?.id === topTrack.id && isPlaying ? 'Pause ' : 'Play ') + topTrack.title}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (currentTrack?.id === topTrack.id) togglePlay();
+                          else setTrack(topTrack, playableQueue);
+                        }}
+                        className="absolute bottom-5 right-5 w-12 h-12 rounded-full bg-spotify-green hover:bg-spotify-green-hover text-black flex items-center justify-center shadow-2xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all hover:scale-105 active:scale-95"
+                      >
+                        {currentTrack?.id === topTrack.id && isPlaying ? (
+                          <Pause className="w-5 h-5 fill-black" />
+                        ) : (
+                          <Play className="w-5 h-5 fill-black ml-0.5" />
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -271,21 +317,31 @@ function SearchContent() {
                   {results.tracks.slice(0, 4).map((track, idx) => {
                     const isCurrent = currentTrack?.id === track.id;
                     const isLiked = likedTrackIds.has(track.id);
+                    const unplayable = catalogOnly(track);
+                    const avail = getTrackAvailability(track);
+                    const variantLabel = trackVariantBadge(
+                      classifyTrackVariant(track.title, track.artistName, track.albumName),
+                    );
 
                     return (
                       <div
                         key={track.id}
-                        className="group flex items-center justify-between p-2 rounded-md hover:bg-spotify-hover transition-colors cursor-pointer"
+                        className="group flex items-center justify-between p-2 rounded-md hover:bg-spotify-hover transition-colors"
                       >
-                        <button className="flex flex-1 items-center gap-3 min-w-0 text-left"
-                          aria-label={(isCurrent && isPlaying ? 'Pause ' : 'Play ') + track.title}
-                          onClick={() => isCurrent ? togglePlay() : setTrack(track, results.tracks)}>
+                        <button
+                          type="button"
+                          disabled={unplayable}
+                          className="flex flex-1 items-center gap-3 min-w-0 text-left disabled:cursor-default"
+                          aria-label={unplayable ? `${track.title} · ${avail.label}` : (isCurrent && isPlaying ? 'Pause ' : 'Play ') + track.title}
+                          onClick={() => isCurrent ? togglePlay() : setTrack(track, playableQueue)}>
                           {/* Play/Index toggle */}
                           <div className="w-6 text-center text-xs text-spotify-subtext font-mono group-hover:hidden">
                             {idx + 1}
                           </div>
                           <div className="w-6 hidden group-hover:flex items-center justify-center text-white">
-                            {isCurrent && isPlaying ? (
+                            {unplayable ? (
+                              <span className="text-[10px] text-spotify-subtext">—</span>
+                            ) : isCurrent && isPlaying ? (
                               <Pause className="w-4 h-4 fill-white" />
                             ) : (
                               <Play className="w-4 h-4 fill-white" />
@@ -311,12 +367,24 @@ function SearchContent() {
                               {track.title}
                             </span>
                             <span className="text-xs text-spotify-subtext truncate">
-                              {track.artistName}
+                              {track.artistName} · {avail.label}
+                              {variantLabel ? ` · ${variantLabel}` : ''}
                             </span>
                           </div>
                         </button>
 
-                        <div className="flex items-center gap-4 text-xs text-spotify-subtext pr-2">
+                        <div className="flex items-center gap-3 text-xs text-spotify-subtext pr-2 shrink-0">
+                          {unplayable && avail.externalUrl && (
+                            <a
+                              href={avail.externalUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
+                            >
+                              <span>Official</span>
+                              <ExternalLink size={11} aria-hidden />
+                            </a>
+                          )}
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -357,14 +425,21 @@ function SearchContent() {
               </div>
             </section>
           </div>
-        )}
+          );
+        })()}
 
         {/* Empty state when searching and no results */}
-        {filter !== 'Playlists' && query.trim() && !tracks.length && !isLoading && !failed && (
+        {filter !== 'Playlists' && query.trim() && !visibleTracks.length && !isLoading && !failed && (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <h3 className="text-xl font-bold text-white">No songs found for "{query}"</h3>
+            <h3 className="text-xl font-bold text-white">
+              {filter === 'Playable' && tracks.length > 0
+                ? `No directly playable streams for "${query}"`
+                : `No songs found for "${query}"`}
+            </h3>
             <p className="text-spotify-subtext text-sm mt-2">
-              Try another song title or artist.
+              {filter === 'Playable' && tracks.length > 0
+                ? 'Switch to All to see official catalog metadata links, or upload your own file in Local files.'
+                : 'Try another song title, artist name, or pasted link.'}
             </p>
           </div>
         )}

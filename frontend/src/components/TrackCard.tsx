@@ -1,7 +1,12 @@
 'use client';
 
-import { catalogOnly } from '../lib/playbackSource';
-import { MoreHorizontal, Pause, Play } from 'lucide-react';
+import {
+  catalogOnly,
+  classifyTrackVariant,
+  getTrackAvailability,
+  trackVariantBadge,
+} from '../lib/playbackSource';
+import { ExternalLink, MoreHorizontal, Pause, Play } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { addTrackToExistingPlaylist, getUserPlaylists, UserPlaylist } from '../lib/userPlaylists';
 import { notify } from './InterfaceEffects';
@@ -26,7 +31,11 @@ export default function TrackCard({ track, queue }: TrackCardProps) {
   const isCurrent = currentTrack?.id === track.id;
   const isActive = isCurrent && isPlaying;
   const listing = catalogOnly(track);
-  const actionLabel = listing ? track.title + " · Catalog only" : `${isActive ? 'Pause' : 'Play'} ${track.title}`;
+  const availability = getTrackAvailability(track);
+  const variantLabel = trackVariantBadge(
+    classifyTrackVariant(track.title, track.artistName, track.albumName),
+  );
+  const actionLabel = listing ? `${track.title} · Catalog only` : `${isActive ? 'Pause' : 'Play'} ${track.title}`;
   const isLiked = likedTrackIds.has(track.id);
 
   function play() {
@@ -64,9 +73,29 @@ export default function TrackCard({ track, queue }: TrackCardProps) {
         <span className="grid min-w-0 gap-1">
           <span className={`wl-card-title truncate text-sm font-bold ${isCurrent ? 'text-spotify-green' : 'text-spotify-text'}`}>{track.title}</span>
           <span className="truncate text-xs text-spotify-subtext">{track.artistName}</span>
-          {(listing || track.license) && <span className="truncate text-xs text-spotify-subtext">{listing ? 'Catalog only' : track.license}</span>}
+          <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-spotify-subtext">
+            <span className={listing ? 'text-spotify-subtext' : 'text-spotify-green font-semibold'}>
+              {availability.label}
+            </span>
+            {variantLabel && (
+              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-white/80">
+                {variantLabel}
+              </span>
+            )}
+          </span>
         </span>
       </button>
+      {listing && availability.externalUrl && (
+        <a
+          href={availability.externalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-spotify-green hover:underline w-fit"
+        >
+          <span>Open official link</span>
+          <ExternalLink size={11} aria-hidden />
+        </a>
+      )}
       <details ref={actions} onToggle={event => { if (event.currentTarget.open) setDestinations(getUserPlaylists()); }} className="absolute right-2 top-4 z-10 w-[calc(100%-1rem)] max-w-36 pointer-events-none" onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
       }} onKeyDown={event => {

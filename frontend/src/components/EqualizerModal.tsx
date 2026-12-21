@@ -35,7 +35,7 @@ interface EqualizerModalProps {
 
 export default function EqualizerModal({ isOpen, onClose }: EqualizerModalProps) {
   const track = usePlayerStore(state => state.currentTrack);
-  const { gains, compressor } = useEqualizer();
+  const { gains, compressor, enabled, contextState } = useEqualizer();
   if (!isOpen) return null;
   const available = supportsEffects(track?.streamUrl);
 
@@ -63,9 +63,23 @@ export default function EqualizerModal({ isOpen, onClose }: EqualizerModalProps)
         </div>
 
         <p className="text-sm text-spotify-subtext">
-          {available ? 'Changes apply immediately to local playback.' : 'Play a local file or a downloaded track to use audio effects. Remote streams use the browser’s audio output.'}
+          {!available
+            ? 'Play a local file or a downloaded track to use audio effects. Remote streams use the browser’s audio output.'
+            : enabled && contextState === 'suspended'
+              ? 'Audio effects are waiting for playback activation. Press Play or adjust a band to resume.'
+              : 'Changes apply immediately to local playback.'}
         </p>
         <fieldset disabled={!available} className="grid gap-4 disabled:opacity-60">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          onClick={() => useEqualizer.setState({ enabled: !enabled })}
+          className="flex items-center justify-between rounded-lg bg-spotify-elevated p-3 text-sm font-bold"
+        >
+          Audio effects
+          <span className={enabled ? 'text-spotify-green' : 'text-spotify-subtext'}>{enabled ? 'On' : 'Off'}</span>
+        </button>
         <div className="flex flex-col gap-2">
           <label className="text-xs font-bold text-spotify-subtext uppercase tracking-wider">
             Presets

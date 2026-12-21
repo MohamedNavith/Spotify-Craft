@@ -3,12 +3,15 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, Heart, History, Library, ListMusic, Mic2, Music, Pause, Play } from 'lucide-react';
-import { scopedKey } from '../lib/preferences';
-import { originals } from '../lib/studio';
-import { curatedPlaylists, playlistUrl, rockAndPop } from '../lib/playlistCatalog';
-import { generateDailyMixes } from '../lib/recommendations';
+import { notify } from '../components/InterfaceEffects';
 import TrackCard from '../components/TrackCard';
+import { FEATURED_PLAYABLE_ARTISTS, JAMENDO_PLAYABLE_MIXES } from '../lib/curatedShowcase';
+import { fetchJamendoMixTracks, loadPublicPlaylist, curatedPlaylists, playlistUrl, rockAndPop } from '../lib/playlistCatalog';
+import { scopedKey } from '../lib/preferences';
+import { generateDailyMixes } from '../lib/recommendations';
+import { originals } from '../lib/studio';
 import { usePlayerStore } from '../stores/usePlayerStore';
+import { UnifiedTrack } from '../types';
 
 const links = [
   { href: playlistUrl('liked'), title: 'Liked Songs', Icon: Heart },
@@ -28,6 +31,8 @@ export default function Home() {
   const isOriginal = originals.some((track) => track.id === current?.id);
   const [artists, setArtists] = useState<string[]>([]);
   const [greeting, setGreeting] = useState('Welcome back');
+  const [featuredJamendo, setFeaturedJamendo] = useState<UnifiedTrack[]>([]);
+  const [loadingMixId, setLoadingMixId] = useState<string | null>(null);
   useEffect(() => {
     const hour = new Date().getHours();
     setGreeting(hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening');
@@ -37,7 +42,32 @@ export default function Home() {
     } catch {
       /* A damaged preference must not prevent playback. */
     }
+    if (!process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID) return;
+    const abort = new AbortController();
+    fetchJamendoMixTracks('lofi', 6, abort.signal)
+      .then((tracks) => {
+        if (!abort.signal.aborted && tracks.length) setFeaturedJamendo(tracks);
+      })
+      .catch(() => {});
+    return () => abort.abort();
   }, []);
+
+  const playJamendoMix = async (mixId: string) => {
+    try {
+      setLoadingMixId(mixId);
+      const list = await loadPublicPlaylist(mixId, AbortSignal.timeout(10000));
+      const tracks = list?.tracks || [];
+      if (tracks.length > 0) {
+        setTrack(tracks[0], tracks, 0);
+      } else {
+        notify('Mix unavailable right now. Open the playlist or check your connection.');
+      }
+    } catch {
+      notify('Could not load Jamendo mix right now.');
+    } finally {
+      setLoadingMixId(null);
+    }
+  };
   return (
     <div className="wl-home">
       <div className="wl-home-content">
@@ -93,13 +123,61 @@ export default function Home() {
         )}
         <section>
           <div className="flex justify-between gap-3 items-center mb-3">
+            <div>
+              <h2 className="text-xl font-bold">Playable collections</h2>
+              <p className="text-sm text-spotify-subtext mt-1">
+                Free, ad-free Creative Commons mixes from Jamendo &amp; Wavelength Originals.
+              </p>
+            </div>
+          </div>
+          <div className="wl-quick-grid grid gap-3">
+            {JAMENDO_PLAYABLE_MIXES.map((mix) => (
+              <div key={mix.id} className="wl-collection-tile flex items-center justify-between gap-2 pr-2">
+                <Link href={playlistUrl(mix.id)} prefetch={false} className="flex items-center gap-3 min-w-0 flex-1">
+                  <img loading="lazy" alt="" src={mix.coverArt} />
+                  <span className="min-w-0">
+                    <span className="block truncate">{mix.title}</span>
+                    <span className="block truncate text-[11px] font-normal text-spotify-green">Playable · Jamendo</span>
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  disabled={loadingMixId === mix.id}
+                  onClick={() => void playJamendoMix(mix.id)}
+                  aria-label={`Play ${mix.title}`}
+                  title={`Play ${mix.title}`}
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-spotify-green text-black shadow hover:scale-105 transition-transform disabled:opacity-50"
+                >
+                  <Play size={15} fill="currentColor" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+        {featuredJamendo.length > 0 && (
+          <section>
+            <div className="flex justify-between items-center gap-2 mb-3">
+              <h2 className="text-xl font-bold">Ready to play now (Jamendo)</h2>
+              <Link className="underline text-sm" href="/search?q=lofi">
+                More playable tracks
+              </Link>
+            </div>
+            <div className="wl-covers">
+              {featuredJamendo.map((track) => (
+                <TrackCard key={track.id} track={track} queue={featuredJamendo} />
+              ))}
+            </div>
+          </section>
+        )}
+        <section>
+          <div className="flex justify-between gap-3 items-center mb-3">
             <h2 className="text-xl font-bold">Find an artist</h2>
             <Link className="text-sm underline" href="/settings">
               Edit favourites
             </Link>
           </div>
           <div className="flex flex-wrap gap-2">
-            {(artists.length ? artists : ['Tamil', 'Hindi', 'Punjabi', 'Indie', 'Jazz', 'Lo-fi']).map(
+            {(artists.length ? artists : [...FEATURED_PLAYABLE_ARTISTS.map(a => a.name), 'Tamil', 'Hindi', 'Punjabi', 'Lo-fi', 'Electronic']).map(
               (name) => (
                 <Link
                   className="wl-filter flex items-center gap-2 max-w-full"
@@ -116,7 +194,7 @@ export default function Home() {
         <section>
           <h2 className="text-xl font-bold">Browse collections</h2>
           <p className="text-sm text-spotify-subtext mt-1 mb-4">
-            Save tracks to your playlists. Playback depends on the source.
+            Catalog metadata for discovery and playlists. Playable streams use Night Signals, Jamendo, or Local files.
           </p>
           <div className="wl-quick-grid grid gap-3">
             {[...curatedPlaylists, rockAndPop, ...generateDailyMixes()].map((list, i) => (

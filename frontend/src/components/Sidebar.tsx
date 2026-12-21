@@ -1,9 +1,18 @@
 'use client';
 
 import PlaylistRow from '../components/PlaylistRow';
-import { curatedPlaylists } from '../lib/playlistCatalog';
+import {
+  DISCOVERY_ALBUMS,
+  DISCOVERY_ARTISTS,
+  FEATURED_PLAYABLE_ARTISTS,
+  SEARCH_ROUTE,
+} from '../lib/curatedShowcase';
+import {
+  curatedPlaylists,
+  playableJamendoMixPlaylists,
+} from '../lib/playlistCatalog';
+import { originals } from '../lib/studio';
 import { notify } from '../components/InterfaceEffects';
-import { artistPortrait } from '../lib/artistPortrait';
 
 import {
   ArrowDownToLine,
@@ -33,14 +42,11 @@ import { useEffect, useState } from 'react';
 import { getOfflineTracks } from '../lib/offlineStorage';
 import { deleteUserPlaylist, getUserPlaylists, UserPlaylist } from '../lib/userPlaylists';
 import { CloudSyncState, flushCloudOutbox, getCloudSyncState, subscribeCloudSync } from '../lib/cloudLibrary';
-import { searchOfficialMusic } from '../lib/officialMusic';
 import { useAuthStore } from '../stores/useAuthStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 
 export default function Sidebar() {
   const pathname = usePathname();
-  const currentTrack = usePlayerStore(state => state.currentTrack);
-  const isPlaying = usePlayerStore(state => state.isPlaying);
   const setTrack = usePlayerStore(state => state.setTrack);
   const setIsSpotifyImportOpen = usePlayerStore(state => state.setIsSpotifyImportOpen);
   const setIsCreateSheetOpen = usePlayerStore(state => state.setIsCreateSheetOpen);
@@ -62,130 +68,27 @@ export default function Sidebar() {
     return () => window.removeEventListener('wavelength_playlists_updated', handleUpdate);
   }, [user?.id]);
 
-
-  const curatedAlbums = [
-    {
-      title: 'Aashiqui 2',
-      artist: 'Mithoon, Ankit Tiwari',
-      year: '2013',
-      coverArt: 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/bf/fb/11/bffb111e-b834-c360-1e5b-b98a0033faea/8902894358899.jpg/600x600bb.jpg',
-      query: 'Aashiqui 2 songs'
-    },
-    {
-      title: "1989 (Taylor's Version)",
-      artist: 'Taylor Swift',
-      year: '2023',
-      coverArt: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/a0/dd/fd/a0ddfd72-ee9e-f046-6466-a5dbefc696fa/26UM1IM21436.rgb.jpg/600x600bb.jpg',
-      query: 'Taylor Swift 1989'
-    },
-    {
-      title: "Short n' Sweet",
-      artist: 'Sabrina Carpenter',
-      year: '2024',
-      coverArt: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/f6/15/d0/f615d0ab-e0c4-575d-907e-1cc084642357/24UMGIM61704.rgb.jpg/600x600bb.jpg',
-      query: 'Sabrina Carpenter Taste Espresso'
-    },
-    {
-      title: 'Starboy',
-      artist: 'The Weeknd',
-      year: '2016',
-      coverArt: 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/2a/aa/b4/2aaab42a-a4cb-a600-4a25-d78961495960/18UMGIM17204.rgb.jpg/600x600bb.jpg',
-      query: 'The Weeknd Starboy'
-    },
-    {
-      title: '24K Magic',
-      artist: 'Bruno Mars',
-      year: '2016',
-      coverArt: 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/ed/46/bf/ed46bf4e-7cb9-965a-54f3-03059977fe6c/075679589293.jpg/600x600bb.jpg',
-      query: 'Bruno Mars 24K Magic'
-    },
-    {
-      title: 'Rockstar',
-      artist: 'A.R. Rahman',
-      year: '2011',
-      coverArt: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/70/c2/f2/70c2f254-1eb5-2c77-f21c-55d953a65483/1200220383139.jpg/600x600bb.jpg',
-      query: 'Rockstar AR Rahman'
-    },
-  ];
-
-  const libraryArtists = [
-    {
-      name: 'Anirudh Ravichander',
-      listeners: '28.4M listeners',
-      image: artistPortrait('anirudh-ravichander'),
-    },
-    {
-      name: 'A.R. Rahman',
-      listeners: '32.1M listeners',
-      image: artistPortrait('a-r-rahman'),
-    },
-    {
-      name: 'Arijit Singh',
-      listeners: '44.8M listeners',
-      image: artistPortrait('arijit-singh'),
-    },
-    {
-      name: 'Taylor Swift',
-      listeners: '104.2M listeners',
-      image: artistPortrait('taylor-swift'),
-    },
-    {
-      name: 'Billie Eilish',
-      listeners: '98.5M listeners',
-      image: artistPortrait('billie-eilish'),
-    },
-    {
-      name: 'Bruno Mars',
-      listeners: '110.3M listeners',
-      image: artistPortrait('bruno-mars'),
-    },
-    {
-      name: 'Sabrina Carpenter',
-      listeners: '86.7M listeners',
-      image: artistPortrait('sabrina-carpenter'),
-    },
-    {
-      name: 'The Weeknd',
-      listeners: '118.0M listeners',
-      image: artistPortrait('the-weeknd'),
-    },
-    {
-      name: 'Diljit Dosanjh',
-      listeners: '24.9M listeners',
-      image: artistPortrait('diljit-dosanjh'),
-    },
-    {
-      name: 'Karan Aujla',
-      listeners: '18.2M listeners',
-      image: artistPortrait('karan-aujla'),
-    },
-  ];
-
-  const [loadingKey, setLoadingKey] = useState<string | null>(null);
-
-  const handlePlayQuery = async (key: string, queryText: string) => {
-    try {
-      setLoadingKey(key);
-      const tracks = await searchOfficialMusic(queryText, 25);
-      if (tracks.length > 0) {
-        setTrack(tracks[0], tracks);
-      }
-    } catch (err) {
-      console.error('Failed to load tracks for library item:', err);
-    } finally {
-      setLoadingKey(null);
-    }
-  };
+  const allArtists = [...FEATURED_PLAYABLE_ARTISTS, ...DISCOVERY_ARTISTS];
   const filteredPlaylists = userPlaylists.filter((p) =>
     p.title.toLowerCase().includes(searchFilter.toLowerCase())
   );
-  const filteredArtists = libraryArtists.filter((a) =>
+  const filteredArtists = allArtists.filter((a) =>
     a.name.toLowerCase().includes(searchFilter.toLowerCase())
   );
-  const filteredAlbums = curatedAlbums.filter((al) =>
+  const filteredAlbums = DISCOVERY_ALBUMS.filter((al) =>
     al.title.toLowerCase().includes(searchFilter.toLowerCase()) ||
     al.artist.toLowerCase().includes(searchFilter.toLowerCase())
   );
+  const playableCollections = [
+    {
+      id: 'night-signals',
+      title: 'Night Signals',
+      description: 'Playable · Wavelength Originals',
+      tracks: originals,
+      coverArt: originals[0]?.artworkUrl || undefined,
+    },
+    ...playableJamendoMixPlaylists,
+  ].filter((list) => list.title.toLowerCase().includes(searchFilter.toLowerCase()));
 
   const [collapsed, setCollapsed] = useState(false);
 
@@ -351,6 +254,9 @@ export default function Sidebar() {
                   </button>
                 </div>
               ))}
+              {playableCollections.map((list) => (
+                <PlaylistRow key={list.id} list={list} />
+              ))}
               {curatedPlaylists.filter(list => list.title.toLowerCase().includes(searchFilter.toLowerCase())).map(list =>
                 <PlaylistRow key={list.id} list={list}/>
               )}
@@ -366,9 +272,9 @@ export default function Sidebar() {
                   </div>
                 )}
                 {filteredArtists.map((artist) => (
-                  <div
+                  <Link
                     key={artist.name}
-                    onClick={() => handlePlayQuery(`artist-${artist.name}`, artist.name)}
+                    href={SEARCH_ROUTE(artist.query)}
                     className="flex items-center gap-3 p-2 rounded-lg hover:bg-white/10 transition-colors cursor-pointer group"
                   >
                     <div className="relative w-12 h-12 rounded-full overflow-hidden bg-neutral-800 shrink-0 shadow">
@@ -378,21 +284,16 @@ export default function Sidebar() {
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                       />
-                      {loadingKey === `artist-${artist.name}` && (
-                        <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
-                          <Disc3 className="w-5 h-5 text-spotify-green animate-spin" />
-                        </div>
-                      )}
                     </div>
                     <div className="flex flex-col min-w-0 flex-1">
                       <span className="text-white text-sm font-bold truncate group-hover:text-spotify-green transition-colors">
                         {artist.name}
                       </span>
-                      <span className="text-xs text-spotify-subtext truncate mt-0.5">
-                        Artist • {artist.listeners}
+                      <span className={`text-xs truncate mt-0.5 ${artist.playable ? 'text-spotify-green' : 'text-spotify-subtext'}`}>
+                        {artist.playable ? artist.listeners : `Artist • ${artist.listeners}`}
                       </span>
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </>
             )}
@@ -406,9 +307,9 @@ export default function Sidebar() {
                   </div>
                 )}
                 {filteredAlbums.map((album) => (
-                  <div
+                  <Link
                     key={album.title}
-                    onClick={() => handlePlayQuery(`album-${album.title}`, album.query)}
+                    href={SEARCH_ROUTE(album.query)}
                     className="flex items-center gap-3 p-2 rounded-lg hover:bg-white/10 transition-colors cursor-pointer group"
                   >
                     <div className="relative w-12 h-12 rounded-md overflow-hidden bg-neutral-800 shrink-0 shadow">
@@ -418,11 +319,6 @@ export default function Sidebar() {
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                       />
-                      {loadingKey === `album-${album.title}` && (
-                        <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
-                          <Disc3 className="w-5 h-5 text-spotify-green animate-spin" />
-                        </div>
-                      )}
                     </div>
                     <div className="flex flex-col min-w-0 flex-1">
                       <span className="text-white text-sm font-bold truncate group-hover:text-spotify-green transition-colors">
@@ -432,7 +328,7 @@ export default function Sidebar() {
                         Album • {album.artist}
                       </span>
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </>
             )}
