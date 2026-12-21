@@ -1,7 +1,6 @@
 'use client';
 
-import { applePreviewUrl, isAppleTrack } from '../lib/officialMusic';
-import { safeExternalUrl } from '../lib/playbackSource';
+import { applePreviewLink } from '../lib/playbackSource';
 import ScrollingTitle from './ScrollingTitle';
 import {
   Check,
@@ -174,9 +173,7 @@ export default function PlayerBar() {
     toggleNowPlayingVideo,
   ]);
 
-  const preview = currentTrack && isAppleTrack(currentTrack) && applePreviewUrl(currentTrack.streamUrl);
-  const appleLink = currentTrack && preview && (safeExternalUrl(currentTrack.shareUrl || currentTrack.licenseUrl) ||
-    'https://music.apple.com/song/' + currentTrack.providerTrackId);
+  const appleLink = applePreviewLink(currentTrack);
   const isLiked = currentTrack ? likedTrackIds.has(currentTrack.id) : false;
   const isDownloaded = currentTrack ? downloadedTrackIds.has(currentTrack.id) : false;
   const duration = playbackMode === 'preview' ? Math.min(30, fullDuration) : fullDuration;
@@ -322,7 +319,7 @@ export default function PlayerBar() {
               aria-pressed={playbackMode === 'preview'}
               title="Toggle 30-second previews"
             >
-              {preview && playbackMode === 'full' ? 'Preview' : playbackMode === 'full' ? 'Full track' : '30s Snippet'}
+              {appleLink && playbackMode === 'full' ? 'Preview' : playbackMode === 'full' ? 'Full track' : '30s Snippet'}
             </button>
 
             {/* Shuffle */}

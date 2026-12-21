@@ -14,7 +14,7 @@ const options: { id: StreamingQuality; title: string; subtitle: string }[] = [
 ];
 
 export function QualityOptions() {
-  const { streamingQuality, setStreamingQuality, currentTrack, audioStreamDetails } = usePlayerStore();
+  const { streamingQuality, setStreamingQuality, currentTrack, playback, audioStreamDetails } = usePlayerStore();
   const [pending, setPending] = useState<StreamingQuality | null>(null);
 
   function select(id: StreamingQuality) {
@@ -52,7 +52,7 @@ export function QualityOptions() {
           <span className="text-spotify-subtext">
             {audioStreamDetails
               ? `Requested: ${audioStreamDetails.requestedLabel || options.find(o => o.id === streamingQuality)?.title || 'High Quality'} · Delivered: ${audioStreamDetails.deliveredFormat || audioStreamDetails.tierLabel}`
-              : currentTrack.streamUrl
+              : currentTrack.streamUrl || playback?.streamUrl
                 ? 'Loading stream format…'
                 : 'Catalog metadata only — no playable stream'}
           </span>

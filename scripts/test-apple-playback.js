@@ -44,8 +44,11 @@ async function run() {
   const search = await searchTracks('https://music.apple.com/song/42');
   assert.deepEqual(search.tracks.map(t => t.id), ['jamendo:2', 'official:42']);
   assert.equal(search.tracks[1].streamUrl, preview);
+  const combined = await searchTracks('Test Song');
+  assert(combined.tracks.some(t => t.id === 'official:42' && t.streamUrl === preview));
+  assert(combined.tracks.some(t => t.id === 'jamendo:2'));
   for (const invalid of [
-    { trackId: 'official:43' }, { drmProtected: true }, { requiresPremium: true },
+    { expiresAt: '2001-01-01T00:00:00Z' }, { trackId: 'official:43' }, { drmProtected: true }, { requiresPremium: true },
     { streamFormat: 'embed' }, { streamUrl: preview }, { streamUrl: 'http://catalog.invalid/song' },
   ]) {
     global.fetch = async () => Response.json({ ...full, ...invalid });

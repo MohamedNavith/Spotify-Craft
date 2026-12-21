@@ -27,6 +27,11 @@ export function safeExternalUrl(url?: string | null): string | null {
   }
 }
 
+export function applePreviewLink(track: UnifiedTrack | null) {
+  if (!track || !isAppleTrack(track) || !applePreviewUrl(track.streamUrl)) return null;
+  return safeExternalUrl(track.shareUrl || track.licenseUrl) || 'https://music.apple.com/song/' + track.providerTrackId;
+}
+
 export function canRequestApplePlayback(track: UnifiedTrack) {
   return Boolean(process.env.NEXT_PUBLIC_API_URL) && isAppleTrack(track) && !track.streamUrl?.startsWith('blob:');
 }
@@ -37,6 +42,7 @@ export async function requestApplePlayback(track: UnifiedTrack, quality: Streami
   signal.throwIfAborted();
   if (source.trackId !== track.id || source.provider !== track.provider || source.drmProtected !== false ||
       source.requiresPremium || source.streamFormat === 'embed' || applePreviewUrl(source.streamUrl)) return null;
+  if (source.expiresAt && !(Date.parse(source.expiresAt) > Date.now())) return null;
   const url = new URL(source.streamUrl);
   if (url.protocol !== 'https:' || url.username || url.password) return null;
   return source;
@@ -62,10 +68,13 @@ export function getTrackAvailability(track: UnifiedTrack): {
   externalUrl: string | null;
 } {
   if (isAppleTrack(track) && !track.streamUrl?.startsWith('blob:')) {
-    const externalUrl = safeExternalUrl(track.shareUrl || track.licenseUrl) ||
-      'https://music.apple.com/song/' + track.providerTrackId;
-    if (applePreviewUrl(track.streamUrl)) return { kind: 'preview', label: 'Apple preview', externalUrl };
-    if (canRequestApplePlayback(track)) return { kind: 'lookup', label: 'Check availability', externalUrl };
+    const preview = applePreviewLink(track);
+    if (preview) return { kind: 'preview', label: 'Apple preview', externalUrl: preview };
+    if (canRequestApplePlayback(track)) {
+      const externalUrl = safeExternalUrl(track.shareUrl || track.licenseUrl) ||
+        'https://music.apple.com/song/' + track.providerTrackId;
+      return { kind: 'lookup', label: 'Check availability', externalUrl };
+    }
   }
   if (!catalogOnly(track)) {
     return {
@@ -158,7 +167,8 @@ export function describeStreamQuality(
     const preview = Boolean(applePreviewUrl(track.streamUrl));
     const label = preview ? 'Apple preview' : 'Provider stream';
     return {
-      codec: preview ? 'AAC' : track.streamFormat === 'mp3' ? 'MP3' : track.streamFormat === 'flac' ? 'FLAC' : 'AAC',
+      codec: preview ? 'AAC' : track.streamFormat === 'mp3' ? 'MP3' : track.streamFormat === 'flac' ? 'FLAC'
+        : track.streamFormat === 'wav' ? 'WAV' : track.streamFormat === 'alac' ? 'ALAC' : 'AAC',
       bitrate: 'Provider managed',
       sampleRate: 'Unknown',
       bitDepth: 'Unknown',

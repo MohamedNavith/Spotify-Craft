@@ -206,21 +206,25 @@ export async function searchTracks(
 
   signal?.throwIfAborted();
 
+  // Bound both searches so a stalled backend cannot hide Apple results (or vice versa).
+  const searchSignal = API_BASE
+    ? AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(4500)])
+    : signal;
+  const appleResults = parsed.appleId && extraTracks.length
+    ? Promise.resolve([])
+    : searchOfficialMusic(textQuery, limit, searchSignal);
   if (API_BASE) {
     try {
       const res = await fetch(
         `${API_BASE}/api/search?q=${encodeURIComponent(textQuery)}&limit=${limit}`,
-        { signal },
+        { signal: searchSignal },
       );
       if (res.ok) {
         const data: UnifiedSearchResult = await res.json();
         if (Array.isArray(data?.tracks)) {
           const tracks = data.tracks.filter((track) => !track.id.startsWith('spotify:sample_'));
           if (tracks.length > 0) {
-            // A successful non-Apple provider search must not hide iTunes results.
-            const apple = parsed.appleId ? [] : await searchOfficialMusic(
-              textQuery, limit, AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(3500)]),
-            );
+            const apple = await appleResults;
             signal?.throwIfAborted();
             const merged = [...new Map([...tracks, ...apple, ...extraTracks].map(t => [t.id, t])).values()];
             return { ...data, tracks: merged, totalResults: merged.length, resolvedQuery: textQuery };
@@ -236,7 +240,7 @@ export async function searchTracks(
     process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID
       ? searchJamendoDirect(textQuery, limit, parsed, signal)
       : Promise.resolve({ provider: 'jamendo' as const, tracks: [], albums: [], artists: [], totalResults: 0 }),
-    searchOfficialMusic(textQuery, limit, signal),
+    appleResults,
   ]);
 
   signal?.throwIfAborted();

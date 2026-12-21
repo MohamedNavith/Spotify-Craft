@@ -19,6 +19,7 @@ import {
   Timer,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { applePreviewLink } from '../lib/playbackSource';
 import { canSaveAudioOffline } from '../lib/offlineStorage';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import TrackVideoCanvas from './TrackVideoCanvas';
@@ -89,6 +90,7 @@ export default function SpotifyMobilePlayer({
   if (!currentTrack) return null;
 
   const RepeatIcon = repeatMode === 'one' ? Repeat1 : Repeat;
+  const appleLink = applePreviewLink(currentTrack);
   const saved = downloadedTrackIds.has(currentTrack.id);
   const isLiked = likedTrackIds.has(currentTrack.id);
   const duration = playbackMode === 'preview' ? Math.min(30, fullDuration) : fullDuration;
@@ -255,7 +257,7 @@ export default function SpotifyMobilePlayer({
 
             <div className="flex flex-col min-w-0 pr-2">
               <span className="text-xs font-bold text-white truncate tracking-tight">{currentTrack.title}</span>
-              <span className="text-[11px] text-[#b3b3b3] truncate">{currentTrack.artistName}</span>
+              <span className="text-[11px] text-[#b3b3b3] truncate">{appleLink && 'Apple preview · '}{currentTrack.artistName}</span>
             </div>
           </button>
 
@@ -468,7 +470,14 @@ export default function SpotifyMobilePlayer({
                     Audio
                   </button>
                 </div>
-                <p className="text-xs text-[#b3b3b3] font-medium truncate mt-0.5">{currentTrack.artistName}</p>
+                <p className="text-xs text-[#b3b3b3] font-medium truncate mt-0.5">
+                  {appleLink && (
+                    <a href={appleLink} target="_blank" rel="noopener noreferrer" className="text-spotify-green underline">
+                      Apple preview
+                    </a>
+                  )}
+                  {appleLink && ' · '}{currentTrack.artistName}
+                </p>
               </div>
 
               <button aria-label={isLiked ? 'Unlike track' : 'Like track'} aria-pressed={isLiked}
