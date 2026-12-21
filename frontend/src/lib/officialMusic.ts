@@ -1,5 +1,22 @@
 import { UnifiedTrack } from '../types';
 
+export function isAppleTrack(track: UnifiedTrack): boolean {
+  return track.provider === 'official' && /^\d+$/.test(track.providerTrackId)
+    && track.id === 'official:' + track.providerTrackId;
+}
+
+export function applePreviewUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+    return /^(audio(-ssl)?\.itunes\.apple\.com|([a-z0-9-]+\.)+mzstatic\.com)$/.test(url.hostname)
+      ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function formatRetinaArtwork(url?: string): string {
   if (!url) return 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600';
   return url.replace('100x100bb', '600x600bb').replace('60x60bb', '600x600bb');
@@ -35,10 +52,10 @@ export async function searchOfficialMusic(
       albumName: raw.collectionName || raw.trackName,
       albumId: `official:album:${raw.collectionId}`,
       duration: raw.trackTimeMillis ? Math.round(raw.trackTimeMillis / 1000) : 180,
-      streamUrl: null,
+      streamUrl: applePreviewUrl(raw.previewUrl),
       streamFormat: 'aac',
       artworkUrl: formatRetinaArtwork(raw.artworkUrl100),
-      license: 'Catalog metadata',
+      license: 'Apple Music catalog',
       licenseUrl: raw.trackViewUrl || 'https://music.apple.com',
 
       explicit: raw.trackExplicitness === 'explicit',
@@ -56,7 +73,7 @@ export async function searchOfficialMusic(
 }
 
 /**
- * Curated Global Official Hits with active verified Apple CDN preview streams
+ * Curated metadata. Fetch current preview URLs by Apple ID when a playlist opens.
  */
 export const CURATED_OFFICIAL_HITS: {
   todayTopHits: UnifiedTrack[];

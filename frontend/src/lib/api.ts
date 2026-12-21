@@ -5,7 +5,7 @@ import {
   UnifiedSearchResult,
   UnifiedTrack,
 } from '../types';
-import { CURATED_OFFICIAL_HITS, searchOfficialMusic } from './officialMusic';
+import { applePreviewUrl, CURATED_OFFICIAL_HITS, isAppleTrack, searchOfficialMusic } from './officialMusic';
 import { JamendoApiTrack, mapJamendoTrack, normalizeQuery } from './playlistCatalog';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '');
@@ -125,7 +125,10 @@ async function resolveSpotifyLinkMetadata(
   }
 }
 
-async function lookupAppleTrack(appleId: string, signal?: AbortSignal): Promise<UnifiedTrack[]> {
+export async function lookupAppleTracks(ids: string[], signal?: AbortSignal): Promise<UnifiedTrack[]> {
+  const requested = new Set(ids.filter(id => /^\d+$/.test(id)));
+  if (!requested.size) return [];
+  const appleId = [...requested].join(',');
   try {
     const res = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(appleId)}&entity=song`, {
       signal,
@@ -133,7 +136,7 @@ async function lookupAppleTrack(appleId: string, signal?: AbortSignal): Promise<
     if (!res.ok) return [];
     const data = await res.json();
     return (data.results || [])
-      .filter((r: any) => r.trackId && r.trackName)
+      .filter((r: any) => requested.has(String(r.trackId)) && r.trackName)
       .map((raw: any) => ({
         id: `official:${raw.trackId}`,
         provider: 'official' as const,
@@ -144,7 +147,8 @@ async function lookupAppleTrack(appleId: string, signal?: AbortSignal): Promise<
         albumName: raw.collectionName || null,
         albumId: raw.collectionId ? `official:album:${raw.collectionId}` : null,
         duration: raw.trackTimeMillis ? Math.round(raw.trackTimeMillis / 1000) : 180,
-        streamUrl: null,
+        streamUrl: applePreviewUrl(raw.previewUrl),
+        audioDownloadAllowed: false,
         streamFormat: 'aac' as const,
         artworkUrl: typeof raw.artworkUrl100 === 'string'
           ? raw.artworkUrl100.replace('100x100bb', '600x600bb')
@@ -159,6 +163,24 @@ async function lookupAppleTrack(appleId: string, signal?: AbortSignal): Promise<
   } catch {
     return [];
   }
+}
+
+// Saved playlists from earlier releases may contain only Apple metadata.
+// Keep the user's order and duplicates, and never replace a recording by title.
+export async function withApplePreviews(tracks: UnifiedTrack[], signal: AbortSignal) {
+  const ids = [...new Set(tracks.filter(t => isAppleTrack(t) && !t.streamUrl).map(t => t.providerTrackId))];
+  const available = new Map<string, UnifiedTrack>();
+  for (let i = 0; i < ids.length; i += 50) {
+    signal.throwIfAborted();
+    const batch = await lookupAppleTracks(ids.slice(i, i + 50), signal);
+    for (const item of batch) if (item.streamUrl) available.set(item.id, item);
+  }
+  return tracks.map(track => {
+    const match = available.get(track.id);
+    if (!match || track.streamUrl || !isAppleTrack(track) ||
+        track.title.trim().toLowerCase() !== match.title.trim().toLowerCase()) return track;
+    return { ...track, streamUrl: match.streamUrl, shareUrl: match.shareUrl, audioDownloadAllowed: false };
+  });
 }
 
 export async function searchTracks(
@@ -177,7 +199,7 @@ export async function searchTracks(
     if (sp.textQuery) textQuery = sp.textQuery;
   }
   if (parsed.appleId) {
-    const apple = await lookupAppleTrack(parsed.appleId, signal);
+    const apple = await lookupAppleTracks([parsed.appleId], signal);
     extraTracks.push(...apple);
     if (apple[0]) textQuery = `${apple[0].title} ${apple[0].artistName}`;
   }
@@ -194,7 +216,15 @@ export async function searchTracks(
         const data: UnifiedSearchResult = await res.json();
         if (Array.isArray(data?.tracks)) {
           const tracks = data.tracks.filter((track) => !track.id.startsWith('spotify:sample_'));
-          if (tracks.length > 0) return { ...data, tracks: [...extraTracks, ...tracks] };
+          if (tracks.length > 0) {
+            // A successful non-Apple provider search must not hide iTunes results.
+            const apple = parsed.appleId ? [] : await searchOfficialMusic(
+              textQuery, limit, AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(3500)]),
+            );
+            signal?.throwIfAborted();
+            const merged = [...new Map([...tracks, ...apple, ...extraTracks].map(t => [t.id, t])).values()];
+            return { ...data, tracks: merged, totalResults: merged.length, resolvedQuery: textQuery };
+          }
         }
       }
     } catch {
@@ -213,7 +243,7 @@ export async function searchTracks(
 
   const jamendoTracks = jamendoRes.status === 'fulfilled' ? jamendoRes.value.tracks : [];
   const officialTracks = officialRes.status === 'fulfilled' ? officialRes.value : [];
-  const merged = [...extraTracks, ...jamendoTracks, ...officialTracks];
+  const merged = [...new Map([...jamendoTracks, ...officialTracks, ...extraTracks].map(t => [t.id, t])).values()];
 
   if (merged.length === 0 && reportFailure && jamendoRes.status === 'rejected' && officialRes.status === 'rejected') {
     throw new Error('No connected catalog');

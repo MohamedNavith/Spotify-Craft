@@ -2,7 +2,7 @@ import { scopedKey, savePreference } from '../lib/preferences';
 import { notify } from '../lib/notice';
 import { getLikedTracks, saveLikedTrack, removeLikedTrack } from '../lib/userPlaylists';
 import { create } from 'zustand';
-import { catalogOnly, directSource, isPlayableTrack, refreshSource } from '../lib/playbackSource';
+import { canRequestApplePlayback, catalogOnly, directSource, isPlayableTrack, refreshSource, requestApplePlayback } from '../lib/playbackSource';
 let resolving: AbortController | undefined;
 import { resolveVideoId } from '../lib/videoResolver';
 import { AudioStreamDetails, StreamingQuality, UnifiedPlayback, UnifiedTrack } from '../types';
@@ -245,7 +245,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     resolving?.abort();
     if (catalogOnly(track)) {
       set({
-        currentTrack: { ...track, streamUrl: null }, audioStreamDetails: null,
+        currentTrack: { ...track, streamUrl: null }, playback: null, audioStreamDetails: null,
         queue: newQueue, queueIndex: Math.max(index, 0), history: updatedHist,
         seekTarget: null, isPlaying: false, progress: 0, duration: track.duration || 0,
         dynamicVideoId: instantVideoId, playbackNonce: nextNonce,
@@ -253,13 +253,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       notify(`"${track.title}" is catalog metadata only. Choose a playable track or open its official link.`);
       return;
     }
-    const source = directSource(track);
+    const direct = directSource(track);
+    const checkBackend = canRequestApplePlayback(track) && (state.playbackMode === 'full' || !direct);
+    const source = checkBackend ? null : direct;
     set({
-      currentTrack: {...track,streamUrl:source}, audioStreamDetails:null,
+      currentTrack: {...track,streamUrl:source}, playback:null, audioStreamDetails:null,
       queue:newQueue,queueIndex:Math.max(index,0),history:updatedHist,
       seekTarget:null,isPlaying:true,progress:0,duration:track.duration || 0,
       dynamicVideoId:instantVideoId,playbackNonce:nextNonce,
     });
+    if (checkBackend) {
+      const controller = resolving = new AbortController();
+      // Keep short-lived backend URLs out of the track, history and cloud library.
+      void requestApplePlayback(track, state.streamingQuality, controller.signal).catch(() => null).then(playback => {
+        if (controller.signal.aborted || get().playbackNonce !== nextNonce || get().currentTrack?.id !== track.id) return;
+        if (playback) set({ playback });
+        else if (direct) {
+          set({ currentTrack: { ...track, streamUrl: direct } });
+          notify('Full song unavailable. Playing the Apple preview.');
+        } else {
+          set({ isPlaying: false });
+          notify('No stream available for this recording. Try its official link.');
+        }
+      });
+      return;
+    }
     if (!source || (track.provider === 'jamendo' && process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID &&
         ['lossless','hi-res-lossless','high-efficiency'].includes(state.streamingQuality))) {
       const controller = resolving = new AbortController();
@@ -299,7 +317,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       if (queue.length) setTrack(queue[0], queue, 0);
       return;
     }
-    if (!isPlaying && !currentTrack.streamUrl) {
+    if (!isPlaying && !currentTrack.streamUrl && !get().playback) {
       setTrack(queue[queueIndex] || currentTrack, queue, queueIndex);
       return;
     }
@@ -313,7 +331,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (!state.currentTrack) return state.setTrack(queue[0], queue, 0);
 
     if (repeatMode === 'one') {
-      if (!state.currentTrack?.streamUrl) {
+      if (!state.currentTrack?.streamUrl && !state.playback) {
         state.setTrack(queue[queueIndex], queue, queueIndex);
         return;
       }

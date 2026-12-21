@@ -4,9 +4,9 @@ import { connectEqualizer, supportsEffects, useEqualizer } from '../lib/equalize
 import { notify } from '../lib/notice';
 import { playsFromSource } from '../lib/offlineStorage';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { resolveVideoIdAsync } from '../lib/dynamicResolver';
-import { describeStreamQuality, isFlacUrl, isPlayableTrack, refreshSource } from '../lib/playbackSource';
+import { describeStreamQuality, isFlacUrl, isPlayableTrack, refreshSource, requestApplePlayback } from '../lib/playbackSource';
 import { resolveVideoId } from '../lib/videoResolver';
 import { useAuthStore } from '../stores/useAuthStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
@@ -22,7 +22,8 @@ export default function AudioEngine() {
   const loadedSrcRef = useRef<string | null>(null);
 
   const {
-    currentTrack,
+    currentTrack: selectedTrack,
+    playback,
     isPlaying,
     progress,
     duration,
@@ -50,6 +51,11 @@ export default function AudioEngine() {
     setIsPlaying,
     hydratePlayer,
   } = usePlayerStore();
+
+  const currentTrack = useMemo(() =>
+    playback && selectedTrack && playback.trackId === selectedTrack.id
+      ? { ...selectedTrack, streamUrl: playback.streamUrl, streamFormat: playback.streamFormat }
+      : selectedTrack, [selectedTrack, playback]);
 
   const prevPlaybackNonceRef = useRef<number>(playbackNonce);
 
@@ -396,7 +402,8 @@ export default function AudioEngine() {
           const stillCurrent = () => {
             const state = usePlayerStore.getState();
             return state.playbackNonce === playbackNonce && audio.src === source &&
-              state.currentTrack?.streamUrl === currentTrack.streamUrl;
+              state.currentTrack?.id === currentTrack.id &&
+              (state.playback?.streamUrl ?? state.currentTrack?.streamUrl) === currentTrack.streamUrl;
           };
           if (!navigator.onLine && currentTrack.streamUrl.startsWith('https:') && recoveryNonce.current !== playbackNonce) {
             recoveryNonce.current = playbackNonce;
@@ -423,7 +430,14 @@ export default function AudioEngine() {
             recoveryNonce.current = playbackNonce;
             const stateQuality = usePlayerStore.getState().streamingQuality;
             const retryQuality = isFlacUrl(source) ? 'high-quality' : stateQuality;
-            const fresh = await refreshSource(currentTrack, retryQuality, AbortSignal.timeout(8000)).catch(() => null);
+            const renewed = playback
+              ? await requestApplePlayback(currentTrack, stateQuality, AbortSignal.timeout(8000)).catch(() => null)
+              : null;
+            if (renewed && renewed.streamUrl !== source && stillCurrent()) {
+              usePlayerStore.setState({ playback: renewed, audioStreamDetails: null });
+              return;
+            }
+            const fresh = playback ? null : await refreshSource(currentTrack, retryQuality, AbortSignal.timeout(8000)).catch(() => null);
             if (!stillCurrent()) return;
             if (fresh && fresh !== source) {
               usePlayerStore.setState({

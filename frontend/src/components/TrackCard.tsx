@@ -85,7 +85,7 @@ export default function TrackCard({ track, queue }: TrackCardProps) {
           </span>
         </span>
       </button>
-      {listing && availability.externalUrl && (
+      {(listing || availability.kind === 'preview' || availability.kind === 'lookup') && availability.externalUrl && (
         <a
           href={availability.externalUrl}
           target="_blank"

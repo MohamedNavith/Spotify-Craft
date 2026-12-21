@@ -374,7 +374,7 @@ function SearchContent() {
                         </button>
 
                         <div className="flex items-center gap-3 text-xs text-spotify-subtext pr-2 shrink-0">
-                          {unplayable && avail.externalUrl && (
+                          {(unplayable || avail.kind === 'preview' || avail.kind === 'lookup') && avail.externalUrl && (
                             <a
                               href={avail.externalUrl}
                               target="_blank"
@@ -402,7 +402,7 @@ function SearchContent() {
                               }`}
                             />
                           </button>
-                          <span>{formatDuration(track.duration)}</span>
+                          <span>{avail.kind === 'preview' ? 'Preview' : formatDuration(track.duration)}</span>
                         </div>
                       </div>
                     );
