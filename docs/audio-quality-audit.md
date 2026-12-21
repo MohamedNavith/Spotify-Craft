@@ -15,6 +15,14 @@
 
 The previous web resolver was removed. There is no equivalent guarantee of mainstream catalog playback. A quality setting requests an encoding. It cannot establish bitrate, losslessness, output sample rate, DAC behaviour or improvement through upsampling.
 
+## Connecting the web catalog
+
+For a Jamendo-only rollout, set the GitHub Actions repository variable `JAMENDO_CLIENT_ID` to the public client ID registered for this application. GitHub Pages builds it into the frontend. This route requires no separate API deployment.
+
+For a managed catalog, deploy an authorized API over HTTPS and set the repository variable `API_URL` to its public base URL. Confirm that the Pages origin can call `/api/search` and `/api/tracks/:id/playback`. Playback responses must identify the same track and return a permitted HTTPS audio source. Use server-side credentials only on the API host.
+
+After changing repository variables, run the Pages deployment workflow again. Test a provider track in the deployed web player and confirm the audio plays for at least ten seconds. Check a mainstream catalog entry separately so a metadata result or a community upload cannot be mistaken for the licensed recording.
+
 ## Reproduction and measurement
 
 - On baseline the hidden-tab harness muted browser output. That could validate timing but could not establish signal. A historical loss of physical output was not independently reproduced.
