@@ -199,6 +199,33 @@ async function run() {
     await page.getByRole('textbox', { name: 'Search the catalog' }).fill('afterglow');
     await page.getByRole('button', { name: /^Play Afterglow/ }).first().waitFor();
 
+    // Use synthetic audio so this exercises real media playback without a live catalog.
+    const clip = 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview/fixture.m4a';
+    const apple = {
+      trackId: 12345, trackName: 'Fixture Echo', artistName: 'Test Artist',
+      trackTimeMillis: 195000, trackViewUrl: 'https://music.apple.com/song/12345',
+      previewUrl: clip,
+    };
+    await page.route(clip, route => route.fulfill({ contentType: 'audio/wav', body: sample }));
+    await page.route('https://itunes.apple.com/search**', route => route.fulfill({
+      json: { results: [apple, { ...apple, trackId: 54321, trackName: 'Fixture Silent', previewUrl: null }] },
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    }));
+    await page.goto(url('search/'));
+    const catalog = page.getByRole('textbox', { name: 'Search the catalog' });
+    await catalog.fill('fixture');
+    const main = page.locator('main');
+    await main.getByRole('button', { name: 'Fixture Silent · Official link', exact: true }).waitFor();
+    assert(await main.getByRole('button', { name: 'Fixture Silent · Official link', exact: true }).isDisabled());
+    await main.getByRole('button', { name: 'Play Fixture Echo', exact: true }).first().click();
+    await page.waitForFunction(src => {
+      const audio = document.querySelector('audio');
+      return audio.currentSrc === src && !audio.paused && audio.currentTime > 0;
+    }, clip);
+    await page.getByRole('link', { name: 'Apple preview', exact: true }).waitFor();
+    assert(await page.getByTitle('Offline download unavailable for this track').isDisabled());
+    console.log('Apple preview playback, unavailable recording and download guard passed.');
+
     assert.deepEqual(errors, []);
     console.log('Escape, invalid audio recovery, search Playable filter and upload reset passed.');
   } finally {

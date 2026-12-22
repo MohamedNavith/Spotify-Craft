@@ -1,5 +1,6 @@
 'use client';
 
+import { withApplePreviews } from '../../lib/api';
 import { catalogOnly, getTrackAvailability } from '../../lib/playbackSource';
 import { ExternalLink } from 'lucide-react';
 import Link from 'next/link';
@@ -57,7 +58,18 @@ function Collection({ id }: { id: string }) {
 
   useEffect(() => {
     const abort = new AbortController();
-    const refresh = () => setList(localPlaylists().find((p) => p.id === id));
+    let lookup: AbortController | undefined;
+    const refresh = () => {
+      lookup?.abort();
+      const local = localPlaylists().find((p) => p.id === id);
+      setList(local);
+      if (!local?.tracks?.length) return;
+      lookup = new AbortController();
+      const { signal } = lookup;
+      void withApplePreviews(local.tracks, signal).then(tracks => {
+        if (!signal.aborted) setList({ ...local, tracks });
+      }).catch(() => { /* The saved playlist is still available offline. */ });
+    };
     const remoteId = /^jamendo-(?:list|mix)-(.+)$/.exec(id);
     if (remoteId) {
       setLoading(true);
@@ -78,7 +90,10 @@ function Collection({ id }: { id: string }) {
     setLoading(false);
     const events = ['storage', 'wavelength_playlists_updated', 'wavelength_liked_tracks_updated'];
     events.forEach((e) => window.addEventListener(e, refresh));
-    return () => events.forEach((e) => window.removeEventListener(e, refresh));
+    return () => {
+      lookup?.abort();
+      events.forEach((e) => window.removeEventListener(e, refresh));
+    };
   }, [id, attempt]);
 
   if (loading) return <CatalogSkeleton label="Loading playlist" />;
@@ -323,10 +338,11 @@ function Collection({ id }: { id: string }) {
                   <span className="text-xs text-spotify-subtext">
                     {track.artistName}
                     {isUnplayable && ' · Catalog only'}
+                    {(avail.kind === 'preview' || avail.kind === 'lookup') && ' · ' + avail.label}
                   </span>
                 </span>
               </button>
-              {isUnplayable && avail.externalUrl && (
+              {(isUnplayable || avail.kind === 'preview' || avail.kind === 'lookup') && avail.externalUrl && (
                 <a
                   href={avail.externalUrl}
                   target="_blank"

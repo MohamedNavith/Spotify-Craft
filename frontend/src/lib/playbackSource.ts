@@ -1,8 +1,9 @@
 import type { AudioStreamDetails, StreamingQuality, UnifiedTrack } from '../types';
-import { getPlayback } from './api';
+import { getPlayback, lookupAppleTracks } from './api';
+import { applePreviewUrl, isAppleTrack } from './officialMusic';
 import { originals } from './studio';
 
-export type TrackAvailability = 'full' | 'official-link' | 'discovery';
+export type TrackAvailability = 'full' | 'preview' | 'lookup' | 'official-link' | 'discovery';
 export type TrackVariant = 'original' | 'cover' | 'remix' | 'live' | 'instrumental';
 
 export function jamendoFormat(quality: StreamingQuality) {
@@ -26,16 +27,37 @@ export function safeExternalUrl(url?: string | null): string | null {
   }
 }
 
+export function applePreviewLink(track: UnifiedTrack | null) {
+  if (!track || !isAppleTrack(track) || !applePreviewUrl(track.streamUrl)) return null;
+  return safeExternalUrl(track.shareUrl || track.licenseUrl) || 'https://music.apple.com/song/' + track.providerTrackId;
+}
+
+export function canRequestApplePlayback(track: UnifiedTrack) {
+  return Boolean(process.env.NEXT_PUBLIC_API_URL) && isAppleTrack(track) && !track.streamUrl?.startsWith('blob:');
+}
+
+export async function requestApplePlayback(track: UnifiedTrack, quality: StreamingQuality, signal: AbortSignal) {
+  if (!canRequestApplePlayback(track)) return null;
+  const source = await getPlayback(track.id, AbortSignal.any([signal, AbortSignal.timeout(3500)]), quality);
+  signal.throwIfAborted();
+  if (source.trackId !== track.id || source.provider !== track.provider || source.drmProtected !== false ||
+      source.requiresPremium || source.streamFormat === 'embed' || applePreviewUrl(source.streamUrl)) return null;
+  if (source.expiresAt && !(Date.parse(source.expiresAt) > Date.now())) return null;
+  const url = new URL(source.streamUrl);
+  if (url.protocol !== 'https:' || url.username || url.password) return null;
+  return source;
+}
+
 export function catalogOnly(track: UnifiedTrack) {
   if (track.streamUrl?.startsWith('blob:')) return false;
-  if (track.provider === 'official') return true;
+  if (track.provider === 'official') return !directSource(track) && !canRequestApplePlayback(track);
   if (track.provider === 'spotify' && !directSource(track)) return true;
   return false;
 }
 
 export function isPlayableTrack(track: UnifiedTrack): boolean {
   if (catalogOnly(track)) return false;
-  if (directSource(track)) return true;
+  if (directSource(track) || canRequestApplePlayback(track)) return true;
   if (track.provider === 'jamendo') return Boolean(process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID);
   return false;
 }
@@ -45,6 +67,15 @@ export function getTrackAvailability(track: UnifiedTrack): {
   label: string;
   externalUrl: string | null;
 } {
+  if (isAppleTrack(track) && !track.streamUrl?.startsWith('blob:')) {
+    const preview = applePreviewLink(track);
+    if (preview) return { kind: 'preview', label: 'Apple preview', externalUrl: preview };
+    if (canRequestApplePlayback(track)) {
+      const externalUrl = safeExternalUrl(track.shareUrl || track.licenseUrl) ||
+        'https://music.apple.com/song/' + track.providerTrackId;
+      return { kind: 'lookup', label: 'Check availability', externalUrl };
+    }
+  }
   if (!catalogOnly(track)) {
     return {
       kind: 'full',
@@ -132,6 +163,26 @@ export function describeStreamQuality(
     };
   }
 
+  if (isAppleTrack(track)) {
+    const preview = Boolean(applePreviewUrl(track.streamUrl));
+    const label = preview ? 'Apple preview' : 'Provider stream';
+    return {
+      codec: preview ? 'AAC' : track.streamFormat === 'mp3' ? 'MP3' : track.streamFormat === 'flac' ? 'FLAC'
+        : track.streamFormat === 'wav' ? 'WAV' : track.streamFormat === 'alac' ? 'ALAC' : 'AAC',
+      bitrate: 'Provider managed',
+      sampleRate: 'Unknown',
+      bitDepth: 'Unknown',
+      channels: 'Unknown',
+      tier: 'none',
+      tierLabel: label,
+      sizeEstimateMb: 0,
+      isRealLossless: false,
+      requestedLabel,
+      deliveredFormat: label,
+      fallbackReason,
+    };
+  }
+
   if (isFlacUrl(src)) {
     return {
       codec: 'FLAC',
@@ -192,6 +243,7 @@ export function directSource(track: UnifiedTrack) {
   const url = track.streamUrl;
   if (!url) return null;
   if (url.startsWith('blob:')) return url;
+  if (isAppleTrack(track)) return applePreviewUrl(url);
   if (['local', 'upload', 'jamendo'].includes(track.provider)) {
     let parsed: URL;
     try {
@@ -207,6 +259,11 @@ export function directSource(track: UnifiedTrack) {
 // Resolve by provider ID only. Never substitute another recording or use a
 // promotional clip as a full track. The operator must authorize the catalog.
 export async function refreshSource(track: UnifiedTrack, quality: StreamingQuality, signal: AbortSignal) {
+  if (isAppleTrack(track) && applePreviewUrl(track.streamUrl)) {
+    const [fresh] = await lookupAppleTracks([track.providerTrackId], signal);
+    signal.throwIfAborted();
+    return fresh?.streamUrl || null;
+  }
   const client = process.env.NEXT_PUBLIC_JAMENDO_CLIENT_ID;
   if (track.provider === 'jamendo' && client) {
     const params = new URLSearchParams({

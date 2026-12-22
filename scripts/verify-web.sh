@@ -9,6 +9,7 @@ mkdir -p "$QA_ARTIFACT_DIR"
 if [[ ${1:-} != --campaign ]]; then
   npm run lint
   node scripts/test-policies.js
+  node scripts/test-apple-playback.js
   npm run build:frontend
   frontend/node_modules/.bin/tsc --noEmit -p frontend
 fi
